@@ -18,7 +18,7 @@
     <description>Teacher-centered adaptive learning API for Grade 1 learners</description>
 
     <properties>
-        <java.version>17</java.version>
+        <java.version>25</java.version>
     </properties>
 
     <dependencies>

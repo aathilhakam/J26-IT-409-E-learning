@@ -15,7 +15,7 @@ The recommendation logic in this prototype is deterministic and score-based. It 
 
 ## Requirements
 
-- Java 17 or later
+- Java 25 or later
 - Maven 3.9+
 - Node.js 20+
 - MongoDB Community Server running locally on the default port (`27017`)
