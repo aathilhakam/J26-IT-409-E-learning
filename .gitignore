@@ -6,3 +6,28 @@ target/
 .idea/
 .vscode/
 *.iml
+
+# Component 3 local data, model artifacts, and Python environment
+/ai-service/.venv/
+/ai-service/data/images/
+/ai-service/data/audio/
+/ai-service/data/labels/
+/ai-service/data/splits/
+/ai-service/data/*.csv
+/ai-service/models/*.pth
+/ai-service/models/*.pt
+/ai-service/models/*.ckpt
+/ai-service/models/*.joblib
+/ai-service/models/*.onnx
+/ai-service/models/*.safetensors
+/ai-service/results/*.csv
+/ai-service/results/*.json
+/ai-service/results/*.zip
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Label Studio local environment, database, credentials, tasks, configs, and exports
+/ai-service/.label-studio-venv/
+/ai-service/.label-studio-data/
