@@ -28,7 +28,7 @@ async function request(path, init) {
         : typeof payload === "object" && payload !== null && "detail" in payload
           ? String(payload.detail)
           : `Request failed (${response.status})`;
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
   if (response.status === 204) return null;
   return response.json();
@@ -62,7 +62,17 @@ async function loadCsrfToken() {
   return payload.csrfToken;
 }
 
+const visualPath = (student, assessment) =>
+  `/students/${encodeURIComponent(student)}/visual-assessments${assessment ? `/${encodeURIComponent(assessment)}` : ""}`;
+
 export const api = {
+  visualHistory: (student) => request(visualPath(student)),
+  visualAssessment: (student, id) => request(visualPath(student, id)),
+  createVisualAssessment: (student, form) => request(visualPath(student), { method: "POST", body: form }),
+  saveVisualScores: (student, id, review, payload) => request(
+    `${visualPath(student, id)}/${review ? "review" : "teacher-scores"}`,
+    { method: "POST", body: JSON.stringify(payload) },
+  ),
   register: (account) =>
     request("/auth/register", {
       method: "POST",

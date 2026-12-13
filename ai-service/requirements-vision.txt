@@ -1,0 +1,11 @@
+# Verified Windows/Python 3.11 CUDA 12.8 pair. CPU-only systems can install the
+# same torch/torchvision versions from the PyTorch CPU wheel index instead.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+
+# Local C3 inference API and HTTP integration tests (Python 3.11).
+fastapi==0.168.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+httpx==0.29.0

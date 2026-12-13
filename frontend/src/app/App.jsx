@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../services/api";
 import { Avatar, Badge, Button, Card, EmptyState, Field, SectionHeading, WorkspaceLayout } from "../components";
 import { AuthPage } from "../features/auth/AuthPage";
+import { VisualAssessmentPage } from "../features/visual/VisualAssessmentPage";
+
+const visualPath = "/dashboard/visual-assessments";
 
 const initialProfile = null;
 
@@ -23,7 +26,7 @@ function App() {
   const [pathname, setPathname] = useState(() => {
     const currentPath = window.location.pathname;
     return currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile"
-      || currentPath === "/dashboard/content"
+      || currentPath === "/dashboard/content" || currentPath === visualPath
       ? currentPath
       : "/login";
   });
@@ -46,7 +49,8 @@ function App() {
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [pendingDashboardSection, setPendingDashboardSection] = useState("");
-  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content";
+  const isVisualPath = pathname === visualPath;
+  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content" || isVisualPath;
   const isDashboardPath = pathname === "/dashboard" || pathname === "/dashboard/profile";
 
   useEffect(() => {
@@ -55,7 +59,7 @@ function App() {
     }
     const handlePopState = () => {
       const currentPath = window.location.pathname;
-      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content"
+      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content" || currentPath === visualPath
         ? currentPath
         : "/login");
     };
@@ -71,6 +75,10 @@ function App() {
   }, []);
 
   const handleDashboardNavigate = useCallback((page) => {
+    if (page === "Creativity Lab") {
+      navigate(visualPath);
+      return;
+    }
     if (page === "Weekly Review") {
       setPendingDashboardSection("pathways");
       navigate("/dashboard");
@@ -180,9 +188,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!isDashboardPath || !sessionChecked || !sessionUser) return;
+    if ((!isDashboardPath && !isVisualPath) || !sessionChecked || !sessionUser) return;
     void loadStudents();
-  }, [isDashboardPath, loadStudents, sessionChecked, sessionUser]);
+  }, [isDashboardPath, isVisualPath, loadStudents, sessionChecked, sessionUser]);
 
   useEffect(() => {
     if (!isDashboardPath || !sessionChecked || !sessionUser) return;
@@ -360,6 +368,16 @@ function App() {
 
   if (!sessionChecked || !sessionUser) {
     return <main className="auth-loading">Checking your secure session…</main>;
+  }
+
+  if (isVisualPath) {
+    return (
+      <WorkspaceLayout activePage="Creativity Lab" onNavigate={handleDashboardNavigate}
+        teacherInitial={initials(sessionUser.name) || "T"} onLogout={handleLogout}>
+        <VisualAssessmentPage students={students} student={activeStudent} onStudentChange={setActiveId}
+          loading={busy} error={error} onRetry={loadStudents} />
+      </WorkspaceLayout>
+    );
   }
 
   if (pathname === "/dashboard/content") {
