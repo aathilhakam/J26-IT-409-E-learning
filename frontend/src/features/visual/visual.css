@@ -35,3 +35,8 @@
   .visual-heading > * { max-width: 100%; }
   .visual-panel { gap: 12px; }
 }
+
+.visual-activity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.visual-activity-card { align-content: start; }
+.visual-activity-icon { width: 36px; height: 36px; color: var(--ink); }
+.visual-workspace-nav { margin-bottom: 16px; }

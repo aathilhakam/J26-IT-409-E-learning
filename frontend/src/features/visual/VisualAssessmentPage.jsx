@@ -28,6 +28,8 @@ const tabs = [["activities", "Activities"], ["history", "History"], ["journey", 
 
 function StudentVisual({ studentId }) {
   const [tab, setTab] = useState("activities");
+  const [selectingActivity, setSelectingActivity] = useState(true);
+  const [workspaceStarted, setWorkspaceStarted] = useState(false);
   const [activity, setActivity] = useState("creative_coloring");
   const [method, setMethod] = useState("canvas");
   const [draft, setDraft] = useState(null);
@@ -66,6 +68,22 @@ function StudentVisual({ studentId }) {
     setArtworkUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [artwork]);
+
+  function selectActivity(id) {
+    const current = record?.activityType ?? activity;
+    if (workspaceStarted && id !== current && !window.confirm("Switch activities? Unsubmitted artwork and unsaved scores in the current workspace will be discarded.")) return;
+    if (id !== current) {
+      setRecord(null);
+      setDraft(null);
+      setArtwork(null);
+      setMethod("canvas");
+      attemptedSession.current = null;
+    }
+    setActivity(id);
+    setError("");
+    setWorkspaceStarted(true);
+    setSelectingActivity(false);
+  }
 
   function draftArtwork(file, template = "") {
     attemptedSession.current = null;
@@ -138,6 +156,22 @@ function StudentVisual({ studentId }) {
     });
   }
 
+  function activityCard(id, icon, description) {
+    const resumable = workspaceStarted && (record?.activityType ?? activity) === id;
+    return <Card as="article" className="visual-panel visual-activity-card">
+      <svg className="visual-activity-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        {icon === "palette" ? <><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7c-1-.6-.5-2.3.8-2.3H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z" /><circle cx="7" cy="10" r="1" /><circle cx="11" cy="7" r="1" /><circle cx="16" cy="9" r="1" /></> :
+          icon === "circle" ? <><circle cx="12" cy="12" r="8" strokeDasharray="4 3" /><path d="m9 12 2 2 4-4" /></> : <><path d="m4 16 12-12 4 4L8 20H4v-4Zm10-10 4 4" /></>}
+      </svg>
+      <h3>{activities[id].name}</h3>
+      <p>{description}</p>
+      {id === "creative_drawing" && <p>{activities[id].note}</p>}
+      <Button variant="secondary" disabled={Boolean(busy)} onClick={() => selectActivity(id)}>
+        {resumable ? "Continue" : "Start"} {activities[id].name}
+      </Button>
+    </Card>;
+  }
+
   return <div className="visual-stack">
     <div className="visual-tools" role="tablist" aria-label="Creativity Lab sections">
       {tabs.map(([id, label], index) => <Button key={id} id={`visual-tab-${id}`} role="tab"
@@ -158,6 +192,22 @@ function StudentVisual({ studentId }) {
     {error && <p className="alert" role="alert">{error}</p>}
     {busy && <p role="status">{busy}</p>}
     <div role="tabpanel" id="visual-panel-activities" aria-labelledby="visual-tab-activities" hidden={tab !== "activities"}>
+    {selectingActivity && <section className="visual-stack" aria-label="Choose an activity">
+      <h2>Choose an activity</h2>
+      <div className="visual-activity-grid">
+        {activityCard("creative_coloring", "palette", "Explore colour and bring a picture to life.")}
+        {activityCard("picture_completion", "circle", "Turn a starting circle into an imaginative picture.")}
+      </div>
+      <h3>Additional experimental activities</h3>
+      <div className="visual-activity-grid">
+        {activityCard("creative_drawing", "pencil", "Start with a blank page and draw freely using your imagination.")}
+      </div>
+    </section>}
+    <div hidden={selectingActivity}>
+    <div className="visual-tools visual-workspace-nav">
+      <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setSelectingActivity(true)}>Back to activities</Button>
+      <p>Your current workspace is kept while you browse activities.</p>
+    </div>
     {record ? <Card as="section" className="visual-panel">
       <div className="visual-heading">
         <div><h2>{activities[record.activityType].name}</h2><p>{date(record.createdAt)}{record.activityId ? ` · ${record.activityId}` : ""}</p></div>
@@ -176,12 +226,7 @@ function StudentVisual({ studentId }) {
       </Button>
     </Card> : <Card as="section" className="visual-panel">
       <div className="visual-heading">
-        <div><h2>Make something</h2><p>{activities[activity].instruction}</p></div>
-        <Field label="Activity">
-          <select value={activity} disabled={Boolean(busy)} onChange={(e) => { setActivity(e.target.value); setDraft(null); setError(""); }}>
-            {Object.entries(activities).map(([id, value]) => <option key={id} value={id}>{value.name}</option>)}
-          </select>
-        </Field>
+        <div><h2>{activities[activity].name}</h2><p>{activities[activity].instruction}</p></div>
       </div>
       {activities[activity].note && <p>{activities[activity].note}</p>}
       <div className="visual-tools" role="group" aria-label="Artwork input">
@@ -211,6 +256,7 @@ function StudentVisual({ studentId }) {
       </form>}
     </Card>}
     </div>
+    </div>
     <div role="tabpanel" id="visual-panel-history" aria-labelledby="visual-tab-history" hidden={tab !== "history"}>
     <Card as="section" className="visual-panel">
       <h2>Assessment history</h2>
@@ -222,7 +268,9 @@ function StudentVisual({ studentId }) {
               {item.independent && item.ai && <p>{comparison(item).map(({ id, teacher, final, ai }) =>
                 `${factors[id][0]}: AI ${ai?.continuous_score.toFixed(2) ?? "—"} · independent ${teacher}${final == null ? "" : ` · reviewed ${final}`}`).join(" / ")}</p>}
             </div>
-            <Button variant="secondary" disabled={Boolean(busy)} onClick={() => run("Opening assessment…", async () => { remember(await api.visualAssessment(studentId, item.assessmentId)); setTab("activities"); })}>
+            <Button variant="secondary" disabled={Boolean(busy)} onClick={() => run("Opening assessment…", async () => { if (workspaceStarted && record?.assessmentId !== item.assessmentId && !window.confirm("Open this assessment? Unsubmitted artwork and unsaved scores in the current workspace will be discarded.")) return;
+              const opened = await api.visualAssessment(studentId, item.assessmentId);
+              remember(opened); setActivity(opened.activityType); setDraft(null); setWorkspaceStarted(true); setSelectingActivity(false); setTab("activities"); })}>
               {item.reviewStatus === "reviewed" ? "View assessment" : "Resume assessment"}
             </Button>
           </li>)}</ul>}
