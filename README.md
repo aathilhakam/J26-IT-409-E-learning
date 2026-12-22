@@ -73,6 +73,9 @@ npm run build
 | `GET` | `/api/students/{id}/recommendations` | List generated pathways |
 | `POST` | `/api/students/{id}/recommendations` | Generate an explainable suggestion from learning records |
 | `PATCH` | `/api/recommendations/{id}` | Teacher-review or edit a suggestion (`status`: `APPROVED` or `REJECTED`) |
+| `GET` | `/api/reports/weekly-review?weekStart=YYYY-MM-DD&timeZone=Area/Location` | Download the authenticated teacher's selected Monday–Sunday weekly review as an Excel workbook |
+
+The weekly Excel workbook contains weekly overview, student performance, recommendation review status, and a learning-record audit sheet with the saved numerator, maximum score, and calculated percentage. The `timeZone` parameter is an IANA timezone identifier used to select the reporting week consistently with the browser.
 
 ## Project layout
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { api } from "../services/api";
 import { Avatar, Badge, Button, Card, EmptyState, Field, SectionHeading, WorkspaceLayout } from "../components";
 import { AuthPage } from "../features/auth/AuthPage";
+import { WeeklyReviewPage } from "../features/weekly-review/WeeklyReviewPage";
 
 const initialProfile = null;
 
@@ -23,7 +24,7 @@ function App() {
   const [pathname, setPathname] = useState(() => {
     const currentPath = window.location.pathname;
     return currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile"
-      || currentPath === "/dashboard/content"
+      || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review"
       ? currentPath
       : "/login";
   });
@@ -45,8 +46,7 @@ function App() {
   const [showStudentForm, setShowStudentForm] = useState(false);
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [editingId, setEditingId] = useState("");
-  const [pendingDashboardSection, setPendingDashboardSection] = useState("");
-  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content";
+  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content" || pathname === "/dashboard/weekly-review";
   const isDashboardPath = pathname === "/dashboard" || pathname === "/dashboard/profile";
 
   useEffect(() => {
@@ -55,7 +55,7 @@ function App() {
     }
     const handlePopState = () => {
       const currentPath = window.location.pathname;
-      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content"
+      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review"
         ? currentPath
         : "/login");
     };
@@ -72,8 +72,7 @@ function App() {
 
   const handleDashboardNavigate = useCallback((page) => {
     if (page === "Weekly Review") {
-      setPendingDashboardSection("pathways");
-      navigate("/dashboard");
+      navigate("/dashboard/weekly-review");
       return;
     }
     navigate(page === "Dashboard" ? "/dashboard" : page === "Student Profile" ? "/dashboard/profile" : "/dashboard/content");
@@ -255,27 +254,69 @@ function App() {
     }
   }
 
-  useEffect(() => {
-    if (pathname !== "/dashboard" || !pendingDashboardSection) return;
-    document.getElementById(pendingDashboardSection)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    setPendingDashboardSection("");
-  }, [pathname, pendingDashboardSection]);
-
   async function handleCreateStudent(event) {
     event.preventDefault();
+
     const form = new FormData(event.currentTarget);
+    const name = String(form.get("name") ?? "").trim();
+
+    if (!name) {
+      setError("Please enter the student's name.");
+      return;
+    }
+
     setSaving(true);
     setError("");
+
     try {
-      const student = await api.createStudent(
-        String(form.get("name")).trim(),
-        String(form.get("grade")).trim(),
-      );
+      // The backend generates the permanent, unique index number.
+      // Grade is also assigned by the backend as Grade 1.
+      const student = await api.createStudent(name);
+
       setStudents((current) => [student, ...current]);
       setActiveId(student.id);
       setShowStudentForm(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not add learner.");
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not add learner."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteStudent(student) {
+    setSaving(true);
+    setError("");
+
+    try {
+      await api.deleteStudent(student.id);
+
+      setStudents((current) =>
+        current.filter((item) => item.id !== student.id)
+      );
+
+      setActiveId((current) => {
+        if (current !== student.id) return current;
+
+        const nextStudent = students.find(
+          (item) => item.id !== student.id
+        );
+
+        return nextStudent?.id ?? "";
+      });
+
+      setShowRecordForm(false);
+      return true;
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not delete student."
+      );
+      return false;
     } finally {
       setSaving(false);
     }
@@ -362,6 +403,20 @@ function App() {
     return <main className="auth-loading">Checking your secure session…</main>;
   }
 
+  if (pathname === "/dashboard/weekly-review") {
+    return (
+      <WorkspaceLayout
+        activePage="Weekly Review"
+        onNavigate={handleDashboardNavigate}
+        teacherInitial={initials(sessionUser.name) || "T"}
+        onLogout={handleLogout}
+      >
+        <WeeklyReviewPage />
+        <footer className="page-footer">SMARTPLAY <span>·</span> A weekly view of real classroom learning activity.</footer>
+      </WorkspaceLayout>
+    );
+  }
+
   if (pathname === "/dashboard/content") {
     return (
       <WorkspaceLayout
@@ -417,6 +472,7 @@ function App() {
               onAddRecord={() => setShowRecordForm(true)}
               onAddStudent={() => setShowStudentForm(true)}
               onSelectStudent={setActiveId}
+              onDeleteStudent={handleDeleteStudent}
             />
           )}
         <footer className="page-footer">SMARTPLAY <span>·</span> A closer look at each learner’s progress.</footer>
@@ -662,11 +718,11 @@ function App() {
             <strong>Upload &amp; Content Management</strong><small>Upload, organize, download, and remove classroom resources.</small>
             <span className="shortcut-meta">PDF and image resources · up to 20 MB</span>
           </button>
-          <a className="dashboard-shortcut" href="#pathways">
+          <button type="button" className="dashboard-shortcut" onClick={() => navigate("/dashboard/weekly-review")}>
             <span className="shortcut-icon blue">✓</span><span className="shortcut-arrow">↗</span>
-            <strong>Weekly review</strong><small>Review and manage pending pathway suggestions.</small>
+            <strong>Weekly review</strong><small>Review learning activity, progress, and recommendations by week.</small>
             <span className="shortcut-meta">{pendingCount} awaiting review</span>
-          </a>
+          </button>
         </div>
       </section>
 
@@ -1040,8 +1096,28 @@ function StudentProfilePage({
   onAddRecord,
   onAddStudent,
   onSelectStudent,
+  onDeleteStudent,
 }) {
   const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
+  async function confirmStudentDeletion() {
+    if (!deleteTarget || deleteBusy) return;
+
+    setDeleteBusy(true);
+
+    try {
+      const deleted = await onDeleteStudent(deleteTarget);
+
+      if (deleted) {
+        setDeleteTarget(null);
+        setSelectedStudentId("");
+      }
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   if (!activeStudent) {
     return (
@@ -1076,27 +1152,55 @@ function StudentProfilePage({
               ? new Intl.DateTimeFormat("en", { month: "short", year: "numeric" }).format(new Date(student.createdAt))
               : "";
             return (
-              <button
-                className="student-roster-card"
+              <div
+                className="student-roster-entry"
                 key={student.id}
-                type="button"
-                onClick={() => {
-                  setSelectedStudentId(student.id);
-                  onSelectStudent(student.id);
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
                 }}
-                aria-label={`View ${student.name}'s profile`}
               >
-                <Avatar label={initials(student.name)} variant={index} className="student-roster-avatar" />
-                <span className="student-roster-card-copy">
-                  <strong>{student.name}</strong>
-                  <span>{student.grade}</span>
-                  {joinedDate && <small>Added {joinedDate}</small>}
-                </span>
-                <span className="student-roster-card-arrow" aria-hidden="true">→</span>
-              </button>
+                <button
+                  className="student-roster-card"
+                  type="button"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setSelectedStudentId(student.id);
+                    onSelectStudent(student.id);
+                  }}
+                  aria-label={`View ${student.name}'s profile`}
+                >
+                  <Avatar label={initials(student.name)} variant={index} className="student-roster-avatar" />
+                  <span className="student-roster-card-copy">
+                    <strong>{student.name}</strong>
+                    <span>{student.grade}</span>
+                    {joinedDate && <small>Added {joinedDate}</small>}
+                  </span>
+                  <span className="student-roster-card-arrow" aria-hidden="true">→</span>
+                </button>
+
+                <Button
+                  variant="reject"
+                  size="small"
+                  type="button"
+                  onClick={() => setDeleteTarget(student)}
+                  aria-label={`Delete ${student.name}`}
+                >
+                  Delete
+                </Button>
+              </div>
             );
           })}
         </div>
+        {deleteTarget && (
+          <DeleteStudentDialog
+            student={deleteTarget}
+            busy={deleteBusy}
+            onCancel={() => setDeleteTarget(null)}
+            onConfirm={confirmStudentDeletion}
+          />
+        )}
       </section>
     );
   }
@@ -1112,6 +1216,12 @@ function StudentProfilePage({
         </div>
         <div className="student-profile-actions">
           <Button onClick={onAddRecord}>＋ Add learning record</Button>
+          <Button
+            variant="reject"
+            onClick={() => setDeleteTarget(activeStudent)}
+          >
+            Delete student
+          </Button>
         </div>
       </header>
 
@@ -1189,29 +1299,170 @@ function StudentProfilePage({
           <div className="student-profile-blank"><span>✧</span><div><strong>No pathway suggestions yet</strong><p>Add learning records and create a personalized activity from the dashboard.</p></div></div>
         )}
       </Card>
+      {deleteTarget && (
+        <DeleteStudentDialog
+          student={deleteTarget}
+          busy={deleteBusy}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={confirmStudentDeletion}
+        />
+      )}
+    </div>
+  );
+}
+
+function DeleteStudentDialog({ student, onCancel, onConfirm, busy }) {
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) {
+          onCancel();
+        }
+      }}
+    >
+      <div
+        className="modal"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="delete-student-title"
+      >
+        <div className="eyebrow">STUDENT MANAGEMENT</div>
+        <h2 id="delete-student-title">Delete student?</h2>
+        <p>
+          Are you sure you want to permanently delete
+          <strong> {student.name}</strong>?
+        </p>
+        <p>
+          This will also delete all associated learning records and
+          personalized recommendations.
+        </p>
+        <p><strong>This action cannot be undone.</strong></p>
+        <div className="modal-actions">
+          <Button
+            variant="quiet"
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="reject"
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+          >
+            {busy ? "Deleting…" : "Delete permanently"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
 
 function LearnerModal({ onClose, onSubmit, saving }) {
+  const [indexNumber, setIndexNumber] = useState("Loading...");
+
+  useEffect(() => {
+    let active = true;
+
+    api.nextStudentIndex()
+      .then((result) => {
+        if (active) {
+          setIndexNumber(
+            result?.indexNumber ?? "Assigned automatically on save"
+          );
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setIndexNumber("Assigned automatically on save");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
-      <form className="modal" onSubmit={onSubmit} aria-label="Add learner">
-        <Button variant="quiet" className="modal-close" type="button" onClick={onClose} aria-label="Close">×</Button>
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <form
+        className="modal"
+        onSubmit={onSubmit}
+        aria-label="Add learner"
+      >
+        <Button
+          variant="quiet"
+          className="modal-close"
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+        >
+          ×
+        </Button>
+
         <div className="eyebrow">YOUR CLASSROOM</div>
+
         <h2>Add a learner</h2>
+
         <p>Create a learner profile to start tracking classroom progress.</p>
+
         <Field label="Learner name">
-          <input autoFocus name="name" placeholder="e.g. Amaya Silva" required />
+          <input
+            autoFocus
+            name="name"
+            placeholder="e.g. Amaya Silva"
+            required
+            maxLength={150}
+          />
         </Field>
-        <Field label="Grade">
-          <input name="grade" defaultValue="Grade 1" required />
+
+        <Field
+          label="Student index number"
+          hint="Automatically generated. Cannot be changed."
+        >
+          <input
+            value={indexNumber}
+            readOnly
+            aria-label="Automatically assigned student index number"
+          />
         </Field>
+
+        <Field
+          label="Grade"
+          hint="All newly registered students are assigned Grade 1."
+        >
+          <input
+            value="Grade 1"
+            readOnly
+            aria-label="Student grade"
+          />
+        </Field>
+
         <div className="modal-actions">
-          <Button variant="quiet" type="button" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>{saving ? "Adding…" : "Add learner"}</Button>
+          <Button
+            variant="quiet"
+            type="button"
+            onClick={onClose}
+          >
+            Cancel
+          </Button>
+
+          <Button
+            type="submit"
+            disabled={saving}
+          >
+            {saving ? "Adding…" : "Add learner"}
+          </Button>
         </div>
       </form>
     </div>

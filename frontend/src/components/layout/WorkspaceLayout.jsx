@@ -5,7 +5,7 @@ const defaultNavigationItems = [
   { label: "Dashboard", href: "/dashboard", icon: "▦" },
   { label: "Student Profile", href: "/dashboard/profile", icon: "▤" },
   { label: "Upload & Content", href: "/dashboard/content", icon: "↥" },
-  { label: "Weekly Review", href: "/dashboard#pathways", icon: "✓" },
+  { label: "Weekly Review", href: "/dashboard/weekly-review", icon: "✓" },
 ];
 
 export function WorkspaceLayout({

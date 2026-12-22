@@ -2402,6 +2402,74 @@ select:focus-visible { outline-color: #525252; }
   .student-profile-card { padding: 15px; }
 }
 
+.weekly-review-page { display: grid; gap: 18px; }
+.weekly-review-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+.weekly-review-heading h1 { margin: 7px 0; color: var(--color-text-primary); font-size: clamp(26px, 3vw, 36px); letter-spacing: -1px; }
+.weekly-review-heading > div:first-child > p { margin: 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.55; }
+.weekly-review-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.weekly-review-controls label { color: var(--color-text-secondary); font-size: 11px; font-weight: 600; }
+.weekly-review-controls input { min-height: 38px; padding: 7px 9px; border: 1px solid var(--color-border); border-radius: 7px; color: var(--color-text-primary); background: var(--color-surface); font-size: 11px; }
+.weekly-review-range { display: flex; align-items: center; gap: 10px; color: var(--color-text-primary); font-size: 12px; font-weight: 700; }
+.weekly-review-range span { color: var(--color-text-secondary); font-size: 10px; font-weight: 400; }
+.weekly-review-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; }
+.weekly-review-stat { display: grid; gap: 8px; min-width: 0; padding: 15px; }
+.weekly-review-stat-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
+.weekly-review-stat-top > span:last-child { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 8px; color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 9%, white); font-size: 14px; }
+.weekly-review-stat > strong { color: var(--color-text-primary); font-size: 25px; line-height: 1.1; }
+.weekly-review-stat > small { color: var(--color-text-secondary); font-size: 9px; }
+.weekly-review-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 15px; }
+.weekly-review-card { min-width: 0; padding: 19px; }
+.weekly-review-section-heading { margin-bottom: 15px; }
+.weekly-review-section-heading h2 { margin: 0 0 5px; color: var(--color-text-primary); font-size: 16px; }
+.weekly-review-section-heading p { margin: 0; color: var(--color-text-secondary); font-size: 10px; line-height: 1.55; }
+.weekly-review-table-wrap { overflow-x: auto; }
+.weekly-review-table { width: 100%; border-collapse: collapse; text-align: left; }
+.weekly-review-table th, .weekly-review-table td { padding: 11px 9px; border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: 10px; white-space: nowrap; }
+.weekly-review-table thead th { color: var(--color-text-secondary); font-size: 9px; font-weight: 700; }
+.weekly-review-table tbody th { color: var(--color-text-primary); font-weight: 650; }
+.weekly-area-list { display: grid; gap: 16px; }
+.weekly-area-row { display: grid; gap: 8px; }
+.weekly-area-row > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.weekly-area-row strong { color: var(--color-text-primary); font-size: 11px; }
+.weekly-area-row > div:first-child span { color: var(--color-text-secondary); font-size: 9px; }
+.weekly-area-track { height: 7px; overflow: hidden; border-radius: 999px; background: var(--color-background); }
+.weekly-area-track span { display: block; height: 100%; border-radius: inherit; background: var(--color-success); }
+.weekly-support-list, .weekly-recommendation-list, .weekly-history-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.weekly-support-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--color-border); }
+.weekly-support-list li > div { display: grid; gap: 4px; }
+.weekly-support-list strong { color: var(--color-text-primary); font-size: 11px; }
+.weekly-support-list li > div span { color: var(--color-text-secondary); font-size: 9px; }
+.weekly-recommendation { padding: 13px 0; border-bottom: 1px solid var(--color-border); }
+.weekly-recommendation:first-child { padding-top: 0; }
+.weekly-recommendation-top { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.weekly-recommendation-top > div { display: grid; gap: 5px; }
+.weekly-recommendation-top strong { color: var(--color-text-primary); font-size: 11px; }
+.weekly-recommendation-top > div span, .weekly-recommendation small { color: var(--color-text-secondary); font-size: 9px; }
+.weekly-recommendation p { margin: 9px 0 7px; color: var(--color-text-secondary); font-size: 10px; line-height: 1.55; }
+.weekly-history-row { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(68px, auto)); align-items: center; gap: 10px; width: 100%; padding: 12px 8px; border: 0; border-bottom: 1px solid var(--color-border); color: var(--color-text-secondary); background: transparent; text-align: left; font-size: 9px; cursor: pointer; }
+.weekly-history-row:hover, .weekly-history-row.selected { background: color-mix(in srgb, var(--color-primary) 5%, white); }
+.weekly-history-row > span:first-child { color: var(--color-text-primary); font-weight: 600; }
+.weekly-history-average { color: var(--color-success); font-weight: 700; text-align: right; }
+.weekly-review-empty { display: flex; align-items: center; gap: 10px; min-height: 80px; color: var(--color-text-secondary); }
+.weekly-review-empty > span { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border-radius: 8px; color: var(--color-primary); background: color-mix(in srgb, var(--color-primary) 8%, white); }
+.weekly-review-empty p { margin: 0; font-size: 10px; line-height: 1.55; }
+.weekly-review-disclaimer { margin: 0; color: var(--color-text-secondary); font-size: 9px; line-height: 1.6; }
+
+@media (max-width: 900px) {
+  .weekly-review-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weekly-review-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 650px) {
+  .weekly-review-heading { align-items: stretch; flex-direction: column; }
+  .weekly-review-controls { align-items: stretch; }
+  .weekly-review-controls label { width: 100%; }
+  .weekly-review-controls input, .weekly-review-controls .button { flex: 1 1 100%; }
+  .weekly-review-range { align-items: start; flex-direction: column; gap: 4px; }
+  .weekly-review-card { padding: 14px; }
+  .weekly-history-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .weekly-history-row > span:nth-child(2), .weekly-history-row > span:nth-child(3) { color: var(--color-text-secondary); }
+}
+
   .shortcut-icon.amber { color: #a86413; background: #fff4e4; }
   .content-management-page { display: grid; gap: 20px; }
   .content-management-heading h1 { margin: 0 0 6px; color: #172b43; font-size: clamp(25px, 3vw, 36px); letter-spacing: -1px; }
