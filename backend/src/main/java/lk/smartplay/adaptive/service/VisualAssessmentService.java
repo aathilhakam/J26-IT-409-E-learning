@@ -16,6 +16,8 @@ import lk.smartplay.adaptive.model.VisualAssessment;
 import lk.smartplay.adaptive.model.VisualAssessment.AiSnapshot;
 import lk.smartplay.adaptive.model.VisualAssessment.ScoreScale;
 import lk.smartplay.adaptive.model.VisualAssessment.TeacherScores;
+import lk.smartplay.adaptive.model.VisualAssessment.ArtworkReference;
+import lk.smartplay.adaptive.model.VisualAssessment.WorksheetReference;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.dao.DuplicateKeyException;
@@ -50,14 +52,17 @@ public class VisualAssessmentService {
     private static final long MAX_BYTES = 15L * 1024 * 1024;
 
     private final StudentService students;
+    private final ContentAssetService artworkStorage;
     private final MongoOperations mongo;
     private final RestClient inference;
 
-    public VisualAssessmentService(StudentService students, MongoOperations mongo, RestClient.Builder builder,
+    public VisualAssessmentService(StudentService students, ContentAssetService artworkStorage,
+            MongoOperations mongo, RestClient.Builder builder,
             @Value("${smartplay.visual.inference-url:http://127.0.0.1:8003}") String baseUrl,
             @Value("${smartplay.visual.connect-timeout:2s}") Duration connectTimeout,
             @Value("${smartplay.visual.read-timeout:15s}") Duration readTimeout) {
         this.students = students;
+        this.artworkStorage = artworkStorage;
         this.mongo = mongo;
         URI url = URI.create(baseUrl);
         if (!List.of("http", "https").contains(url.getScheme()) || url.getHost() == null
@@ -73,10 +78,22 @@ public class VisualAssessmentService {
 
     public VisualAssessment create(String studentId, String teacher, MultipartFile file,
                                    String activity, String template, String session) {
+        return create(studentId, teacher, file, activity, template, session, null);
+    }
+
+    public VisualAssessment create(String studentId, String teacher, MultipartFile file,
+                                   String activity, String template, String session, String worksheetAssetId) {
+        return create(studentId, teacher, file, activity, template, session, worksheetAssetId, null);
+    }
+
+    public VisualAssessment create(String studentId, String teacher, MultipartFile file,
+                                   String activity, String template, String session, String worksheetAssetId,
+                                   MultipartFile originalFile) {
         students.findById(studentId, teacher);
         if (activity == null || !FACTORS.containsKey(activity)) throw error(HttpStatus.BAD_REQUEST, "Unsupported activity type");
         if (file.isEmpty()) throw error(HttpStatus.BAD_REQUEST, "Artwork is required");
         if (file.getSize() > MAX_BYTES) throw error(HttpStatus.PAYLOAD_TOO_LARGE, "Artwork exceeds 15 MiB");
+        if (originalFile != null && originalFile.getSize() > MAX_BYTES) throw error(HttpStatus.PAYLOAD_TOO_LARGE, "Original image exceeds 15 MiB");
         if (tooLong(template, 128) || tooLong(session, 128)) throw error(HttpStatus.BAD_REQUEST, "Activity and session IDs must be at most 128 characters");
         var parts = new LinkedMultiValueMap<String, Object>();
         try {
@@ -110,11 +127,77 @@ public class VisualAssessmentService {
             throw error(HttpStatus.BAD_GATEWAY, "Invalid visual inference response");
         }
         validate(ai, activity, template, session);
+        var stored = artworkStorage.storeVisualArtwork(studentId, ai.assessmentId(), file);
+        ContentAssetService.VisualArtworkFile storedOriginal = null;
+        ContentAssetService.VisualWorksheetFile worksheetFile = null;
         try {
-            return mongo.insert(new VisualAssessment(ai.assessmentId(), studentId, Instant.now(), ai, null, null));
-        } catch (DuplicateKeyException ex) {
-            throw error(HttpStatus.CONFLICT, "Assessment already exists");
+            if (originalFile != null && !originalFile.isEmpty()) {
+                storedOriginal = artworkStorage.storeVisualArtwork(studentId, ai.assessmentId(), originalFile);
+            }
+            if (worksheetAssetId != null && !worksheetAssetId.isBlank()) {
+                if (!Objects.equals(template, worksheetAssetId)) throw error(HttpStatus.BAD_REQUEST, "Worksheet and activity IDs must match");
+                worksheetFile = artworkStorage.snapshotVisualWorksheet(teacher, studentId, ai.assessmentId(), worksheetAssetId);
+            }
+        } catch (RuntimeException ex) {
+            cleanupArtwork(stored, ex);
+            cleanupArtwork(storedOriginal, ex);
+            throw ex;
         }
+        var reference = new ArtworkReference(stored.storageFileName(), stored.contentType(), stored.size());
+        var originalReference = storedOriginal == null ? null : new ArtworkReference(
+                storedOriginal.storageFileName(), storedOriginal.contentType(), storedOriginal.size());
+        var worksheet = worksheetFile == null ? null : new WorksheetReference(worksheetFile.storageFileName(),
+                worksheetFile.contentType(), worksheetFile.size(), worksheetFile.sourceAssetId(), worksheetFile.title());
+        try {
+            return mongo.insert(new VisualAssessment(ai.assessmentId(), studentId, Instant.now(), ai, null, null,
+                    reference, originalReference, worksheet));
+        } catch (DuplicateKeyException ex) {
+            cleanupArtwork(stored, ex);
+            cleanupArtwork(storedOriginal, ex);
+            cleanupWorksheet(worksheetFile, ex);
+            throw error(HttpStatus.CONFLICT, "Assessment already exists");
+        } catch (RuntimeException ex) {
+            cleanupArtwork(stored, ex);
+            cleanupArtwork(storedOriginal, ex);
+            cleanupWorksheet(worksheetFile, ex);
+            throw ex;
+        }
+    }
+
+    public ContentAssetService.VisualArtworkFile artwork(String studentId, String id, String teacher) {
+        var assessment = get(studentId, id, teacher);
+        var reference = assessment.artwork();
+        if (reference == null) throw error(HttpStatus.NOT_FOUND, "Artwork is unavailable for this assessment");
+        return new ContentAssetService.VisualArtworkFile(studentId, id, reference.storageFileName(),
+                reference.contentType(), reference.size());
+    }
+
+    public ContentAssetService.VisualWorksheetFile worksheet(String studentId, String id, String teacher) {
+        var assessment = get(studentId, id, teacher);
+        var reference = assessment.worksheet();
+        if (reference == null) throw error(HttpStatus.NOT_FOUND, "No teacher worksheet was stored for this assessment");
+        return new ContentAssetService.VisualWorksheetFile(studentId, id, reference.storageFileName(),
+                reference.contentType(), reference.size(), reference.sourceAssetId(), reference.title());
+    }
+
+    public ContentAssetService.VisualArtworkFile sourceArtwork(String studentId, String id, String teacher) {
+        var assessment = get(studentId, id, teacher);
+        var reference = assessment.sourceArtwork();
+        if (reference == null) throw error(HttpStatus.NOT_FOUND, "Original captured artwork is unavailable");
+        return new ContentAssetService.VisualArtworkFile(studentId, id, reference.storageFileName(),
+                reference.contentType(), reference.size());
+    }
+
+    private void cleanupArtwork(ContentAssetService.VisualArtworkFile stored, RuntimeException failure) {
+        if (stored == null) return;
+        try { artworkStorage.deleteVisualArtwork(stored); }
+        catch (RuntimeException cleanupFailure) { failure.addSuppressed(cleanupFailure); }
+    }
+
+    private void cleanupWorksheet(ContentAssetService.VisualWorksheetFile stored, RuntimeException failure) {
+        if (stored == null) return;
+        try { artworkStorage.deleteVisualWorksheet(stored); }
+        catch (RuntimeException cleanupFailure) { failure.addSuppressed(cleanupFailure); }
     }
 
     public VisualAssessment get(String studentId, String id, String teacher) {

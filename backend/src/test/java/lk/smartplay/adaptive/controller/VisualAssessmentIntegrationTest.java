@@ -14,6 +14,7 @@ import lk.smartplay.adaptive.model.Student;
 import lk.smartplay.adaptive.model.TeacherAccount;
 import lk.smartplay.adaptive.model.VisualAssessment;
 import lk.smartplay.adaptive.service.StudentService;
+import lk.smartplay.adaptive.service.ContentAssetService;
 import lk.smartplay.adaptive.service.VisualAssessmentService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,7 @@ class VisualAssessmentIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired PasswordEncoder encoder;
     @Autowired StudentService students;
+    @Autowired ContentAssetService contentAssets;
 
     @AfterAll
     static void dropDisposableDatabase(@Autowired MongoTemplate mongo) {
@@ -85,8 +87,12 @@ class VisualAssessmentIntegrationTest {
                 .param("activity_type", "creative_coloring").with(principal).with(csrf())).andExpect(status().isBadRequest());
 
         for (String activity : new String[]{"creative_coloring", "creative_drawing", "picture_completion"}) {
-            var created = mvc.perform(multipart(base).file(fixture()).param("activity_type", activity)
-                    .param("activity_id", "fixture-template").param("session_id", "fixture-session")
+            var submission = multipart(base).file(fixture()).param("activity_type", activity)
+                    .param("activity_id", "fixture-template").param("session_id", "fixture-session");
+            if (activity.equals("creative_coloring")) {
+                submission.file(new MockMultipartFile("original_file", "original.png", "image/png", fixture().getBytes()));
+            }
+            var created = mvc.perform(submission
                     .session(session).with(csrf())).andExpect(status().isCreated())
                     .andExpect(jsonPath("$.ai").doesNotExist())
                     .andExpect(jsonPath("$.reviewStatus").value("awaiting_independent_scores")).andReturn();
@@ -94,6 +100,20 @@ class VisualAssessmentIntegrationTest {
             String path = base + "/" + id;
             var persisted = mongo.findById(id, VisualAssessment.class);
             assertThat(persisted.ai().activityType()).isEqualTo(activity);
+            assertThat(persisted.artwork()).isNotNull();
+            assertThat(persisted.sourceArtwork() != null).isEqualTo(activity.equals("creative_coloring"));
+            assertThat(java.nio.file.Files.size(contentAssets.fileForVisualArtwork(artworkReference(persisted)))).isGreaterThan(0);
+            mvc.perform(get(path + "/artwork").with(principal)).andExpect(status().isOk())
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andExpect(content().contentType("image/png"));
+            mvc.perform(get(path + "/artwork").with(user("other@example.test").roles("TEACHER"))).andExpect(status().isNotFound());
+            mvc.perform(get(path + "/artwork")).andExpect(status().isUnauthorized());
+            if (activity.equals("creative_coloring")) {
+                mvc.perform(get(path + "/source-artwork").with(principal)).andExpect(status().isOk())
+                        .andExpect(content().contentType("image/png"));
+                mvc.perform(get(path + "/source-artwork").with(user("other@example.test").roles("TEACHER")))
+                        .andExpect(status().isNotFound());
+            }
             var factors = persisted.ai().factorScores().stream().map(VisualAssessment.FactorScore::factorId).toList();
             assertThat(factors).containsExactly("originality", "elaboration",
                     activity.equals("picture_completion") ? "transformation" : "colour_exploration",
@@ -123,6 +143,7 @@ class VisualAssessmentIntegrationTest {
             assertThat(reviewed.ai()).isEqualTo(persisted.ai());
             assertThat(reviewed.independent()).isNotNull();
             assertThat(reviewed.review()).isNotNull();
+            mvc.perform(get(path + "/artwork").with(principal)).andExpect(status().isOk());
             if (activity.equals("creative_coloring")) exerciseUpstreamFailures(student.getId(), owner.getId(), persisted);
         }
         mvc.perform(get(base).session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3));
@@ -141,7 +162,7 @@ class VisualAssessmentIntegrationTest {
             exchange.sendResponseHeaders(200, bytes.length);
             try (var out = exchange.getResponseBody()) { out.write(bytes); }
         });
-        var local = new VisualAssessmentService(students, mongo, RestClient.builder().messageConverters(converters ->
+        var local = new VisualAssessmentService(students, contentAssets, mongo, RestClient.builder().messageConverters(converters ->
                 converters.forEach(converter -> {
                     if (converter instanceof org.springframework.http.converter.json.MappingJackson2HttpMessageConverter jackson) {
                         jackson.setObjectMapper(json);
@@ -149,8 +170,10 @@ class VisualAssessmentIntegrationTest {
                 })), "http://127.0.0.1:" + server.getAddress().getPort(), Duration.ofSeconds(1), Duration.ofSeconds(2));
         server.start();
         try {
+            long filesBefore = java.nio.file.Files.list(java.nio.file.Path.of("./data/content")).count();
             assertThatThrownBy(() -> replay(local, student, teacher, saved)).isInstanceOfSatisfying(
                     ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(409));
+            assertThat(java.nio.file.Files.list(java.nio.file.Path.of("./data/content")).count()).isEqualTo(filesBefore);
             var invalid = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(body.get());
             ((com.fasterxml.jackson.databind.node.ObjectNode) invalid.get("factor_scores").get(0)).put("continuous_score", 5);
             body.set(json.writeValueAsBytes(invalid));
@@ -159,6 +182,11 @@ class VisualAssessmentIntegrationTest {
         } finally { server.stop(0); }
         assertThatThrownBy(() -> replay(local, student, teacher, saved)).isInstanceOfSatisfying(
                 ResponseStatusException.class, ex -> assertThat(ex.getStatusCode().value()).isEqualTo(503));
+    }
+
+    private ContentAssetService.VisualArtworkFile artworkReference(VisualAssessment item) {
+        return new ContentAssetService.VisualArtworkFile(item.studentId(), item.assessmentId(),
+                item.artwork().storageFileName(), item.artwork().contentType(), item.artwork().size());
     }
 
     private void replay(VisualAssessmentService service, String student, String teacher, VisualAssessment saved) throws Exception {

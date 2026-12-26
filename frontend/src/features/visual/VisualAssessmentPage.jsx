@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Badge, Button, Card, Field } from "../../components";
 import { api } from "../../services/api";
-import { ArtworkCanvas, Camera, validateImage } from "./ArtworkCanvas";
-import { activities, comparison, factors, levels, progressSeries, scoringPayload, statuses } from "./visualAssessment";
+import { ArtworkCanvas, Camera, ImageCorrection, validateImage } from "./ArtworkCanvas";
+import { activities, aiVisible, comparison, decisionSupport, factors, levels, progressSeries, scoringPayload, statuses } from "./visualAssessment";
 import "./visual.css";
 
 const date = (value) => new Date(value).toLocaleString();
@@ -31,11 +31,26 @@ function StudentVisual({ studentId }) {
   const [selectingActivity, setSelectingActivity] = useState(true);
   const [workspaceStarted, setWorkspaceStarted] = useState(false);
   const [activity, setActivity] = useState("creative_coloring");
+  const [worksheetItems, setWorksheetItems] = useState([]);
+  const [worksheetId, setWorksheetId] = useState("demo-colouring");
+  const [worksheetFile, setWorksheetFile] = useState(null);
+  const [worksheetTitle, setWorksheetTitle] = useState("");
+  const [worksheetBusy, setWorksheetBusy] = useState(false);
+  const [worksheetError, setWorksheetError] = useState("");
+  const [canvasDirty, setCanvasDirty] = useState(false);
   const [method, setMethod] = useState("canvas");
   const [draft, setDraft] = useState(null);
+  const [editorFile, setEditorFile] = useState(null);
+  const [editorKey, setEditorKey] = useState(0);
+  const [draggingFile, setDraggingFile] = useState(false);
   const [preview, setPreview] = useState("");
   const [artwork, setArtwork] = useState(null);
   const [artworkUrl, setArtworkUrl] = useState("");
+  const [artworkError, setArtworkError] = useState("");
+  const [worksheetUrl, setWorksheetUrl] = useState("");
+  const [worksheetLoadError, setWorksheetLoadError] = useState("");
+  const [sourceArtworkUrl, setSourceArtworkUrl] = useState("");
+  const [sourceArtworkError, setSourceArtworkError] = useState("");
   const [record, setRecord] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -57,17 +72,60 @@ function StudentVisual({ studentId }) {
   }, [studentId, reload]);
 
   useEffect(() => {
+    let active = true;
+    api.content().then((items) => {
+      if (active) setWorksheetItems(items.filter((item) => item.category === "Worksheet" && ["image/png", "image/jpeg"].includes(item.contentType)));
+    }).catch((err) => { if (active) setWorksheetError(err.message); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     if (!draft) { setPreview(""); return; }
     const url = URL.createObjectURL(draft.file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [draft]);
   useEffect(() => {
-    if (!artwork) { setArtworkUrl(""); return; }
-    const url = URL.createObjectURL(artwork.file);
-    setArtworkUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [artwork]);
+    if (!artwork) { setArtworkUrl(""); setArtworkError(""); return; }
+    let active = true;
+    let url = "";
+    setArtworkUrl("");
+    setArtworkError("");
+    const load = artwork.file
+      ? Promise.resolve(artwork.file)
+      : api.visualArtwork(studentId, artwork.id);
+    load.then((blob) => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setArtworkUrl(url);
+    }).catch(() => { if (active) setArtworkError("The stored artwork could not be loaded."); });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [artwork, studentId]);
+
+  useEffect(() => {
+    if (!record?.worksheetAvailable) { setWorksheetUrl(""); setWorksheetLoadError(""); return; }
+    let active = true;
+    let url = "";
+    setWorksheetUrl("");
+    api.visualWorksheet(studentId, record.assessmentId).then((blob) => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setWorksheetUrl(url);
+    }).catch(() => { if (active) setWorksheetLoadError("The original worksheet could not be loaded."); });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [record, studentId]);
+
+  useEffect(() => {
+    if (!record?.sourceArtworkAvailable) { setSourceArtworkUrl(""); setSourceArtworkError(""); return; }
+    let active = true;
+    let url = "";
+    api.visualSourceArtwork(studentId, record.assessmentId).then((blob) => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setSourceArtworkUrl(url);
+    }).catch(() => { if (active) setSourceArtworkError("The original captured image could not be loaded."); });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [record, studentId]);
 
   function selectActivity(id) {
     const current = record?.activityType ?? activity;
@@ -75,8 +133,13 @@ function StudentVisual({ studentId }) {
     if (id !== current) {
       setRecord(null);
       setDraft(null);
+      setEditorFile(null);
       setArtwork(null);
       setMethod("canvas");
+      setWorksheetId(activities[id].demo || "");
+      setWorksheetFile(null);
+      setWorksheetTitle("");
+      setCanvasDirty(false);
       attemptedSession.current = null;
     }
     setActivity(id);
@@ -85,10 +148,47 @@ function StudentVisual({ studentId }) {
     setSelectingActivity(false);
   }
 
-  function draftArtwork(file, template = "") {
+  function draftArtwork(file, template = worksheetId, selectedWorksheet = worksheetFile ? worksheetId : "", sourceFile = null) {
+    if (draft && !window.confirm("Replace the current artwork preview?")) return;
     attemptedSession.current = null;
-    setDraft({ file, template, session: window.crypto.randomUUID() });
+    setDraft({ file, sourceFile, template, worksheetId: selectedWorksheet, session: window.crypto.randomUUID() });
+    setEditorFile(null);
     setError("");
+  }
+
+  async function prepareImage(file) {
+    if (!file) return;
+    if ((draft || editorFile) && !window.confirm("Replace the current image? Unsaved edits will be removed.")) return;
+    await run("Checking image…", async () => {
+      await validateImage(file);
+      setDraft(null);
+      setEditorFile(file);
+      setEditorKey((key) => key + 1);
+      setError("");
+    });
+  }
+
+  function useCorrectedImage(file, originalFile) {
+    draftArtwork(file, worksheetId, worksheetFile ? worksheetId : "", originalFile);
+  }
+
+  async function chooseWorksheet(id) {
+    if (id === worksheetId) return;
+    if ((draft || editorFile || canvasDirty) && !window.confirm("Change worksheet? Unsaved artwork in this workspace will be discarded.")) return;
+    if (id.startsWith("demo-")) {
+      setWorksheetId(id); setWorksheetFile(null); setWorksheetTitle("");
+      setDraft(null); setEditorFile(null); setCanvasDirty(false); return;
+    }
+    const item = worksheetItems.find((candidate) => candidate.id === id);
+    if (!item) return;
+    setWorksheetBusy(true); setWorksheetError("");
+    try {
+      const blob = await api.downloadContent(item.id);
+      await validateImage(new File([blob], item.originalFileName || "worksheet", { type: item.contentType }));
+      setWorksheetFile(new File([blob], item.originalFileName || "worksheet", { type: item.contentType }));
+      setWorksheetId(item.id); setWorksheetTitle(item.title); setDraft(null); setEditorFile(null); setCanvasDirty(false);
+    } catch (err) { setWorksheetError(err.message || "The worksheet could not be opened."); }
+    finally { setWorksheetBusy(false); }
   }
 
   function remember(item) {
@@ -110,7 +210,9 @@ function StudentVisual({ studentId }) {
   async function submit(event) {
     event.preventDefault();
     if (!draft) return;
-    const template = String(new FormData(event.currentTarget).get("activity_id") ?? "").trim();
+    const fields = new FormData(event.currentTarget);
+    const template = String(fields.get("activity_id") ?? "").trim();
+    const selectedWorksheet = String(fields.get("worksheet_id") ?? "").trim();
     await run("Assessing artwork…", async () => {
       if (attemptedSession.current === draft.session) {
         const items = await api.visualHistory(studentId);
@@ -124,9 +226,11 @@ function StudentVisual({ studentId }) {
       }
       const body = new FormData();
       body.set("file", draft.file);
+      if (draft.sourceFile) body.set("original_file", draft.sourceFile);
       body.set("activity_type", activity);
       body.set("session_id", draft.session);
       if (template) body.set("activity_id", template);
+      if (selectedWorksheet) body.set("worksheet_id", selectedWorksheet);
       attemptedSession.current = draft.session;
       try {
         const item = await api.createVisualAssessment(studentId, body);
@@ -206,21 +310,40 @@ function StudentVisual({ studentId }) {
     <div hidden={selectingActivity}>
     <div className="visual-tools visual-workspace-nav">
       <Button variant="secondary" disabled={Boolean(busy)} onClick={() => setSelectingActivity(true)}>Back to activities</Button>
-      <p>Your current workspace is kept while you browse activities.</p>
+      <p>Your workspace is kept while browsing. Changing activity or worksheet asks before discarding unfinished artwork.</p>
     </div>
     {record ? <Card as="section" className="visual-panel">
       <div className="visual-heading">
-        <div><h2>{activities[record.activityType].name}</h2><p>{date(record.createdAt)}{record.activityId ? ` · ${record.activityId}` : ""}</p></div>
-        <Badge>{statuses[record.reviewStatus]}</Badge>
+        <div><h2>{activities[record.activityType].name}</h2><p>{date(record.createdAt)}</p></div>
+        <Badge>{statuses[record.reviewStatus] || "Status unavailable"}</Badge>
       </div>
-      {artwork?.id === record.assessmentId && artworkUrl
-        ? <img className="visual-preview" alt="Submitted artwork" src={artworkUrl} />
-        : <p className="visual-notice">Artwork is unavailable for reopened assessments. Review the original artwork separately before scoring or correcting scores.</p>}
-      {record.reviewStatus === "awaiting_independent_scores" && <ScoreForm key={record.assessmentId} record={record} busy={busy} onSave={saveScores} />}
-      {record.independent && record.ai && record.reviewStatus !== "awaiting_independent_scores" && <>
-        <Comparison record={record} />
-        {record.reviewStatus === "pending_review" && <ScoreForm key={record.assessmentId + "-review"} record={record} review busy={busy} onSave={saveScores} />}
-      </>}
+      <div className="visual-assessment-layout">
+        <aside className="visual-assessment-media" aria-label="Assessment artwork">
+          {artwork?.id === record.assessmentId && artworkUrl
+            ? <div className="visual-stack"><h3>Artwork used for assessment</h3><img className="visual-preview" alt="Artwork input assessed by the model" src={artworkUrl} /></div>
+            : artworkError ? <p className="visual-notice" role="alert">{artworkError}</p>
+            : record.artworkAvailable ? <p role="status">Loading assessment artwork…</p>
+            : <p className="visual-notice">Assessment artwork is unavailable for this older record.</p>}
+          {record.worksheetAvailable && <div className="visual-stack">
+            <h3>Original worksheet context{record.worksheetTitle ? `: ${record.worksheetTitle}` : ""}</h3>
+            {worksheetUrl ? <img className="visual-preview" alt="Original worksheet used for this assessment" src={worksheetUrl} />
+              : worksheetLoadError ? <p className="visual-notice" role="alert">{worksheetLoadError}</p> : <p role="status">Loading original worksheet…</p>}
+          </div>}
+          {record.sourceArtworkAvailable && <details className="visual-source-artwork">
+            <summary>View the original image before rotation or cropping</summary>
+            {sourceArtworkUrl ? <img className="visual-preview" alt="Original uncropped artwork image" src={sourceArtworkUrl} />
+              : sourceArtworkError ? <p className="visual-notice" role="alert">{sourceArtworkError}</p> : <p role="status">Loading original image…</p>}
+          </details>}
+        </aside>
+        <div className="visual-assessment-results">
+          {record.reviewStatus === "awaiting_independent_scores" && <ScoreForm key={record.assessmentId} record={record} busy={busy} onSave={saveScores} />}
+          {aiVisible(record) && <>
+            <AssessmentResults record={record} />
+            {record.reviewStatus === "pending_review" && <ScoreForm key={record.assessmentId + "-review"} record={record} review busy={busy} onSave={saveScores} />}
+          </>}
+          {record.independent && !aiVisible(record) && record.reviewStatus !== "awaiting_independent_scores" && <AssessmentResults record={record} />}
+        </div>
+      </div>
       <Button variant="secondary" disabled={Boolean(busy)} onClick={() => { setRecord(null); setError(""); }}>
         Return to new artwork
       </Button>
@@ -229,29 +352,53 @@ function StudentVisual({ studentId }) {
         <div><h2>{activities[activity].name}</h2><p>{activities[activity].instruction}</p></div>
       </div>
       {activities[activity].note && <p>{activities[activity].note}</p>}
+      {activities[activity].demo && <Field label="Worksheet from teacher content library">
+        <select value={worksheetId || activities[activity].demo} disabled={Boolean(busy) || worksheetBusy}
+          onChange={(event) => void chooseWorksheet(event.target.value)}>
+          <option value={activities[activity].demo}>Demonstration worksheet — not researcher-approved</option>
+          {worksheetItems.map((item) => <option key={item.id} value={item.id}>{item.title} — approval status not recorded</option>)}
+        </select>
+      </Field>}
+      {activities[activity].demo && <p className="visual-notice">
+        Teacher worksheets come from <a href="/dashboard/content" target="_blank" rel="noreferrer">Upload &amp; Content Management</a>. Upload a PNG or JPEG under Worksheet. Use only material separately approved for research; this library does not record research approval.
+      </p>}
+      {worksheetError && <p className="alert" role="alert">{worksheetError}</p>}
+      {worksheetBusy && <p role="status">Loading worksheet…</p>}
       <div className="visual-tools" role="group" aria-label="Artwork input">
         {[["canvas", "Draw here"], ["upload", "Upload image"], ["camera", "Use camera"]].map(([id, label]) =>
           <Button key={id} variant={method === id ? "primary" : "secondary"} aria-pressed={method === id}
-            disabled={Boolean(busy)} onClick={() => { if (method !== id) { setMethod(id); setDraft(null); setError(""); } }}>
+            disabled={Boolean(busy) || worksheetBusy} onClick={() => { if (method !== id) {
+              if ((draft || editorFile || canvasDirty) && !window.confirm("Change artwork input? Unsaved artwork will be discarded.")) return;
+              setMethod(id); setDraft(null); setEditorFile(null); setCanvasDirty(false); setError("");
+            } }}>
             {label}
           </Button>)}
       </div>
-      <fieldset className="visual-fieldset" disabled={Boolean(busy)}>
-        {method === "canvas" && <ArtworkCanvas key={activity} activity={activities[activity]} onPreview={draftArtwork} onError={setError} disabled={Boolean(busy)} />}
-        {method === "upload" && <Field label="Completed PNG or JPEG artwork">
-          <input type="file" accept="image/png,image/jpeg" onChange={(event) => {
-            const file = event.target.files[0]; event.target.value = "";
-            if (file) { setDraft(null); void run("Checking image…", async () => { await validateImage(file); draftArtwork(file); }); }
+      <fieldset className="visual-fieldset" disabled={Boolean(busy) || worksheetBusy}>
+        {method === "canvas" && <ArtworkCanvas key={`${activity}-${worksheetId}`} activity={{ ...activities[activity], worksheetId, worksheetFile, worksheetTitle }} onPreview={draftArtwork} onDirtyChange={setCanvasDirty} onError={setError} disabled={Boolean(busy) || worksheetBusy} />}
+        {method === "upload" && <label className={`visual-dropzone${draggingFile ? " is-dragging" : ""}`}
+          onDragOver={(event) => { event.preventDefault(); setDraggingFile(true); }}
+          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDraggingFile(false); }}
+          onDrop={(event) => { event.preventDefault(); setDraggingFile(false); void prepareImage(event.dataTransfer.files[0]); }}>
+          <span><strong>Drop a photo here</strong> or choose a PNG or JPEG image</span>
+          <input type="file" accept="image/png,image/jpeg" aria-label="Choose artwork image" onChange={(event) => {
+            const file = event.target.files[0]; event.target.value = ""; void prepareImage(file);
           }} />
-        </Field>}
-        {method === "camera" && <Camera key={activity} onCapture={draftArtwork} onError={setError} />}
+        </label>}
+        {editorFile && <ImageCorrection key={editorKey} file={editorFile}
+          onApply={useCorrectedImage} onCancel={() => setEditorFile(null)} onError={setError} />}
+        {method === "camera" && !editorFile && <Camera key={activity} onCapture={prepareImage} onError={setError} />}
       </fieldset>
       {draft && preview && <form key={draft.session} onSubmit={submit} className="visual-stack">
         <h3>Artwork preview</h3>
         <img className="visual-preview" alt="Artwork ready to submit" src={preview} />
+        <Button type="button" variant="quiet" disabled={Boolean(busy)} onClick={() => { setDraft(null); attemptedSession.current = null; }}>
+          Remove image preview
+        </Button>
         <Field label="Activity template ID (optional)">
           <input name="activity_id" maxLength={128} defaultValue={draft.template} readOnly={Boolean(draft.template)} disabled={Boolean(busy)} />
         </Field>
+        {draft.worksheetId && <input type="hidden" name="worksheet_id" value={draft.worksheetId} />}
         <Button type="submit" disabled={Boolean(busy) || loading}>{busy ? "Please wait…" : attemptedSession.current === draft.session ? "Check and retry submission" : "Submit artwork"}</Button>
       </form>}
     </Card>}
@@ -270,7 +417,7 @@ function StudentVisual({ studentId }) {
             </div>
             <Button variant="secondary" disabled={Boolean(busy)} onClick={() => run("Opening assessment…", async () => { if (workspaceStarted && record?.assessmentId !== item.assessmentId && !window.confirm("Open this assessment? Unsubmitted artwork and unsaved scores in the current workspace will be discarded.")) return;
               const opened = await api.visualAssessment(studentId, item.assessmentId);
-              remember(opened); setActivity(opened.activityType); setDraft(null); setWorkspaceStarted(true); setSelectingActivity(false); setTab("activities"); })}>
+              remember(opened); setArtwork(opened.artworkAvailable ? { id: opened.assessmentId, file: null } : null); setActivity(opened.activityType); setWorksheetId(activities[opened.activityType].demo || ""); setWorksheetFile(null); setWorksheetTitle(""); setCanvasDirty(false); setDraft(null); setEditorFile(null); setWorkspaceStarted(true); setSelectingActivity(false); setTab("activities"); })}>
               {item.reviewStatus === "reviewed" ? "View assessment" : "Resume assessment"}
             </Button>
           </li>)}</ul>}
@@ -308,28 +455,135 @@ function ScoreForm({ record, busy, review = false, onSave }) {
   </form>;
 }
 
-function Comparison({ record }) {
-  return <div className="visual-stack">
-    <h3>AI and teacher comparison</h3>
-    <p>Model {record.ai.model_id} · Version {record.ai.model_version} · Rubric {record.ai.rubric_version}</p>
-    <p>Difference is the continuous AI estimate minus the independent teacher score.</p>
-    <div className="visual-table" tabIndex={0} role="region" aria-label="Factor-level score comparison">
-      <table>
-        <thead><tr>{["Factor", "AI estimate", "AI rubric level", "Independent teacher", "Difference", "Final reviewed"].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>{comparison(record).map(({ id, ai, teacher, final, difference }) => <tr key={id}>
-          <th scope="row">{factors[id][0]}</th>
-          <td>{ai ? <><meter min={1} max={4} value={ai.continuous_score} aria-label={`AI ${factors[id][0]}`} /> {ai.continuous_score.toFixed(2)}</> : "—"}</td>
-          <td>{ai ? `${ai.rubric_level} · ${ai.rubric_level_name}` : "—"}</td>
-          <td><meter min={1} max={4} value={teacher} aria-label={`Independent teacher ${factors[id][0]}`} /> {teacher}</td>
-          <td>{difference == null ? "—" : `${difference > 0 ? "+" : ""}${difference.toFixed(2)}`}</td>
-          <td>{final ?? "—"}</td>
-        </tr>)}</tbody>
-      </table>
+function ScoreIndicator({ score, label, levelName }) {
+  if (!Number.isInteger(score) || score < 1 || score > 4) return <span className="visual-score-missing">Not recorded</span>;
+  const name = levelName || levels[score - 1];
+  return <span className="visual-score-level">
+    <span className="visual-score-dots" aria-hidden="true">{[1, 2, 3, 4].map((value) =>
+      <i key={value} className={value <= score ? "is-filled" : ""} />)}</span>
+    <strong>{score} — {name}</strong>
+    <span className="sr-only">{label} rubric level {score} of 4</span>
+  </span>;
+}
+
+function ScoreDescription({ factorId, score }) {
+  const definition = Number.isInteger(score) && factors[factorId]?.[score];
+  return definition ? <p className="visual-score-definition">{definition}</p> : null;
+}
+
+function AssessmentResults({ record }) {
+  const activity = activities[record.activityType];
+  const showAi = aiVisible(record);
+  const rows = showAi ? comparison(record) : [];
+  const insights = decisionSupport(record);
+  const warnings = showAi && Array.isArray(record.ai?.warnings) ? record.ai.warnings.filter((warning) => typeof warning === "string" && warning.trim()) : [];
+  const disagreements = rows.filter(({ difference }) => difference !== null && Math.abs(difference) > 0.000001);
+  return <section className="visual-stack" aria-label="Assessment results">
+    <div className="visual-heading">
+      <div><h3>Factor-level results</h3><p>Scores use the four-level rubric; they are not percentages or an overall creativity score.</p></div>
     </div>
-    {record.independent.comments && <p><strong>Independent comments</strong> {record.independent.comments}</p>}
-    {record.review?.comments && <p><strong>Review feedback</strong> {record.review.comments}</p>}
-    {record.ai.warnings?.length > 0 && <ul className="visual-notice">{record.ai.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
-  </div>;
+    {activity.note && <p className="visual-notice">{activity.note}</p>}
+    <div className="visual-result-grid">
+      {activity.factors.map((id) => {
+        const item = rows.find((row) => row.id === id) ?? { id, ai: null, teacher: null, final: null, difference: null };
+        return <article className="visual-result-card" key={id}>
+          <h4>{factors[id][0]}</h4>
+          {showAi && <div className="visual-result-source visual-ai-source">
+            <div><span className="visual-source-label">AI estimate</span>
+              <strong>{Number.isFinite(item.ai?.continuous_score) ? `${item.ai.continuous_score.toFixed(2)} / 4 continuous` : "Continuous score unavailable"}</strong>
+            </div>
+            <ScoreIndicator score={item.ai?.rubric_level} levelName={item.ai?.rubric_level_name} label="AI-estimated" />
+            <ScoreDescription factorId={id} score={item.ai?.rubric_level} />
+          </div>}
+          {record.independent && <div className="visual-result-source visual-teacher-source">
+            <span className="visual-source-label">Independent teacher score</span>
+            <ScoreIndicator score={item.teacher} label="Independent teacher" />
+            <ScoreDescription factorId={id} score={item.teacher} />
+          </div>}
+          {record.review && <div className="visual-result-source visual-final-source">
+            <span className="visual-source-label">Final teacher-reviewed score</span>
+            <ScoreIndicator score={item.final} label="Final teacher-reviewed" />
+            <ScoreDescription factorId={id} score={item.final} />
+          </div>}
+          {item.difference !== null && <p className="visual-score-difference">
+            AI minus independent teacher: <strong>{item.difference > 0 ? "+" : ""}{item.difference.toFixed(2)} rubric points</strong>
+            {Math.abs(item.difference) > 0.000001 ? " — scores differ" : " — same level"}
+          </p>}
+          <details className="visual-rubric-details">
+            <summary>Rubric definitions</summary>
+            <ol>{levels.map((level, index) => <li key={level}><strong>{index + 1} — {level}:</strong> {factors[id][index + 1]}</li>)}</ol>
+          </details>
+        </article>;
+      })}
+    </div>
+    {showAi && record.independent && <section className="visual-stack" aria-label="Score differences">
+      <h4>AI and independent teacher differences</h4>
+      {disagreements.length ? <ul className="visual-difference-list">{disagreements.map(({ id, difference }) =>
+        <li key={id}><strong>{factors[id][0]}:</strong> AI estimate is {Math.abs(difference).toFixed(2)} rubric points {difference > 0 ? "higher than" : "lower than"} the independent teacher score.</li>)}</ul>
+        : <p>No difference is recorded for the available factor scores.</p>}
+    </section>}
+    {record.independent?.comments && <p><strong>Independent teacher comments:</strong> {record.independent.comments}</p>}
+    {record.review?.comments && <p><strong>Final review comments:</strong> {record.review.comments}</p>}
+    {warnings.length > 0 && <section className="visual-warning-panel" aria-label="Assessment warnings">
+      <h4>Assessment warnings</h4><ul>{warnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>
+    </section>}
+    <DecisionSupportPanel record={record} insights={insights} />
+    <details className="visual-technical-details">
+      <summary>Technical assessment details</summary>
+      <dl>
+        <dt>Assessment ID</dt><dd>{record.assessmentId || "Not available"}</dd>
+        <dt>Activity ID</dt><dd>{record.activityId || "Not recorded"}</dd>
+        <dt>Session ID</dt><dd>{record.sessionId || "Not recorded"}</dd>
+        {showAi && <>
+          <dt>Model</dt><dd>{record.ai.model_id || "Not available"}</dd>
+          <dt>Model version</dt><dd>{record.ai.model_version || "Not available"}</dd>
+          <dt>Rubric version</dt><dd>{record.ai.rubric_version || "Not available"}</dd>
+          <dt>Assessment source</dt><dd>{record.ai.assessment_source || "Not available"}</dd>
+          <dt>AI review status</dt><dd>{record.ai.teacher_review_status || "Not available"}</dd>
+          <dt>Assessed at</dt><dd>{record.ai.assessed_at ? date(record.ai.assessed_at) : "Not available"}</dd>
+          <dt>Processing duration</dt><dd>{Number.isFinite(record.ai.processing_duration_ms) ? `${record.ai.processing_duration_ms.toFixed(1)} ms` : "Not available"}</dd>
+        </>}
+      </dl>
+    </details>
+  </section>;
+}
+
+function DecisionSupportPanel({ record, insights }) {
+  if (!insights.source) return <section className="visual-recommendation-placeholder">
+    <h4>Rubric-based teacher insights</h4>
+    <p>Insights are unavailable until permitted assessment scores are recorded.</p>
+  </section>;
+  const provisional = insights.source === "ai";
+  const label = provisional ? "Provisional — based on AI estimates" : "Based on final teacher-reviewed scores";
+  return <section className="visual-decision-support" aria-label="Teacher decision support">
+    <div className="visual-heading"><div><h3>Teacher decision support</h3><p className={provisional ? "visual-provisional-label" : "visual-final-label"}>{label}</p></div></div>
+    <p>Use these factor-level prompts to support teacher judgment; they are not a definitive judgment about the child.</p>
+    {provisional && <p>These provisional insights summarize rubric levels only. The model does not explain which visual features caused an estimate.</p>}
+    <div className="visual-decision-groups">
+      <section><h4>Demonstrated strengths</h4>
+        {insights.strengths.length ? <ul>{insights.strengths.map((item) => <li key={item.id}><strong>{item.name} — {item.score} ({item.level})</strong></li>)}</ul> : <p>No factors are currently at Evident or Strong evidence.</p>}
+      </section>
+      <section><h4>Potential development areas</h4>
+        {insights.development.length ? <ul>{insights.development.map((item) => <li key={item.id}><strong>{item.name} — {item.score} ({item.level})</strong></li>)}</ul>
+          : insights.complete ? <p>No potential development area is identified at levels 1–2.</p> : <p>Some factor scores are unavailable; this summary is incomplete.</p>}
+      </section>
+      <section><h4>Priority factors requiring teacher attention</h4>
+        {insights.priorities.length ? <ul>{insights.priorities.map((item) => <li key={item.id}><strong>{item.name} — Emerging (1)</strong></li>)}</ul>
+          : insights.complete ? <p>No Level 1 priority is identified from these scores.</p> : <p>Priority status cannot be determined for every factor.</p>}
+      </section>
+    </div>
+    {!insights.complete && <p className="visual-warning-panel" role="status">One or more scores are missing or unavailable. Do not treat the factor summary as complete.</p>}
+    <section className="visual-actions-list">
+      <h4>Suggested teacher actions</h4>
+      {insights.factors.length ? <ul>{insights.factors.map((item) => <li key={item.id}>
+        <strong>{item.name}: {item.action}.</strong> {item.guidance}
+      </li>)}</ul> : <p>No action can be suggested until factor scores are available.</p>}
+    </section>
+    <section className="visual-recommendation-placeholder">
+      <h4>Personalized activity recommendations</h4>
+      <p>Recommendations are not available here yet. The actions above are rubric-based suggestions for teacher consideration.</p>
+    </section>
+  </section>;
 }
 
 function Progress({ history }) {

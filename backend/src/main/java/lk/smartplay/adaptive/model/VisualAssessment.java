@@ -15,7 +15,12 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 @CompoundIndex(name = "student_assessment_history", def = "{'studentId': 1, 'createdAt': -1}")
 public record VisualAssessment(
         @Id String assessmentId, String studentId, Instant createdAt, AiSnapshot ai,
-        TeacherScores independent, TeacherScores review) {
+        TeacherScores independent, TeacherScores review, ArtworkReference artwork,
+        ArtworkReference sourceArtwork, WorksheetReference worksheet) {
+
+    public record ArtworkReference(String storageFileName, String contentType, long size) {}
+    public record WorksheetReference(String storageFileName, String contentType, long size,
+                                     String sourceAssetId, String title) {}
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     public record AiSnapshot(

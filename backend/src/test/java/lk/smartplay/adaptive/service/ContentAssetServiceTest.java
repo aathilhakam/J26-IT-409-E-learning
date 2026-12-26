@@ -68,6 +68,27 @@ class ContentAssetServiceTest {
     }
 
     @Test
+    void storesRetrievesAndDeletesPrivateVisualArtwork() throws Exception {
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0};
+        MockMultipartFile file = new MockMultipartFile("file", "artwork.png", "image/png", png);
+        var artwork = contentService.storeVisualArtwork("student-1", "assessment-1", file);
+        assertEquals("student-1", artwork.studentId());
+        assertEquals("assessment-1", artwork.assessmentId());
+        assertEquals(png.length, Files.size(contentService.fileForVisualArtwork(artwork)));
+        contentService.deleteVisualArtwork(artwork);
+        org.junit.jupiter.api.Assertions.assertFalse(Files.exists(tempDirectory.resolve(artwork.storageFileName())));
+    }
+
+    @Test
+    void rejectsMismatchedArtworkContentType() {
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0};
+        var file = new MockMultipartFile("file", "artwork.png", "image/jpeg", png);
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> contentService.storeVisualArtwork("student-1", "assessment-1", file));
+        assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, exception.getStatusCode());
+    }
+
+    @Test
     void refusesAccessToAnotherTeachersContent() {
         when(repository.findByIdAndOwnerId("asset-1", OWNER_ID)).thenReturn(Optional.empty());
 
@@ -76,6 +97,26 @@ class ContentAssetServiceTest {
                 () -> contentService.findOwned("asset-1", OWNER_ID));
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    void snapshotsOnlyOwnerImageWorksheetForAssessment() throws Exception {
+        byte[] png = new byte[] {(byte) 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0};
+        Files.createDirectories(tempDirectory);
+        Files.write(tempDirectory.resolve("worksheet.png"), png);
+        ContentAsset asset = new ContentAsset(OWNER_ID, "Approved outline", "Worksheet", "",
+                "worksheet.png", "worksheet.png", "image/png", png.length);
+        when(repository.findByIdAndOwnerId("asset-1", OWNER_ID)).thenReturn(Optional.of(asset));
+
+        var stored = contentService.snapshotVisualWorksheet(OWNER_ID, "student-1", "assessment-1", "asset-1");
+
+        assertEquals("student-1", stored.studentId());
+        assertEquals("assessment-1", stored.assessmentId());
+        assertEquals("asset-1", stored.sourceAssetId());
+        assertEquals("Approved outline", stored.title());
+        assertEquals(png.length, Files.size(contentService.fileForVisualWorksheet(stored)));
+        contentService.deleteVisualWorksheet(stored);
+        org.junit.jupiter.api.Assertions.assertFalse(Files.exists(tempDirectory.resolve(stored.storageFileName())));
     }
 
     @Test

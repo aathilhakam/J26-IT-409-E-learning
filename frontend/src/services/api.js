@@ -68,6 +68,9 @@ const visualPath = (student, assessment) =>
 export const api = {
   visualHistory: (student) => request(visualPath(student)),
   visualAssessment: (student, id) => request(visualPath(student, id)),
+  visualArtwork: (student, id) => requestBlob(`${visualPath(student, id)}/artwork`),
+  visualSourceArtwork: (student, id) => requestBlob(`${visualPath(student, id)}/source-artwork`),
+  visualWorksheet: (student, id) => requestBlob(`${visualPath(student, id)}/worksheet`),
   createVisualAssessment: (student, form) => request(visualPath(student), { method: "POST", body: form }),
   saveVisualScores: (student, id, review, payload) => request(
     `${visualPath(student, id)}/${review ? "review" : "teacher-scores"}`,

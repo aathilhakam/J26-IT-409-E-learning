@@ -123,6 +123,101 @@ public class ContentAssetService {
         }
     }
 
+    /** Stores private assessment artwork in the same protected filesystem area as teacher content. */
+    public VisualArtworkFile storeVisualArtwork(String studentId, String assessmentId, MultipartFile file) {
+        String extension = imageExtension(file);
+        if (file == null || file.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Artwork is required");
+        }
+        if (file.getSize() > 15L * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Artwork exceeds 15 MiB");
+        }
+        String contentType = ALLOWED_TYPES.get(extension);
+        if (contentType == null || !contentType.equalsIgnoreCase(file.getContentType())
+                || !(extension.equals("png") || extension.equals("jpg") || extension.equals("jpeg"))) {
+            throw new ResponseStatusException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Artwork must be a PNG or JPEG");
+        }
+        byte[] signature;
+        try (InputStream input = file.getInputStream()) {
+            signature = input.readNBytes(12);
+        } catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not read the uploaded artwork", exception);
+        }
+        if (!hasValidSignature(extension, signature)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The uploaded artwork does not match its file type");
+        }
+
+        String storageName = UUID.randomUUID() + "." + extension;
+        Path storedFile = resolveStorageFile(storageName);
+        try {
+            Files.createDirectories(storageDirectory);
+            try (InputStream input = file.getInputStream()) { Files.copy(input, storedFile); }
+        } catch (IOException exception) {
+            try { Files.deleteIfExists(storedFile); } catch (IOException cleanupException) { exception.addSuppressed(cleanupException); }
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store the artwork", exception);
+        }
+        return new VisualArtworkFile(studentId, assessmentId, storageName, contentType, file.getSize());
+    }
+
+    public Path fileForVisualArtwork(VisualArtworkFile artwork) {
+        Path file = resolveStorageFile(artwork.storageFileName());
+        if (!Files.isRegularFile(file)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Stored artwork not found");
+        return file;
+    }
+
+    public void deleteVisualArtwork(VisualArtworkFile artwork) {
+        try { Files.deleteIfExists(resolveStorageFile(artwork.storageFileName())); }
+        catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not remove the stored artwork", exception);
+        }
+    }
+
+    /** Keeps a private snapshot of an image worksheet selected from the teacher's existing content library. */
+    public VisualWorksheetFile snapshotVisualWorksheet(String ownerId, String studentId, String assessmentId, String assetId) {
+        ContentAsset asset = findOwned(assetId, ownerId);
+        if (!"Worksheet".equals(asset.getCategory()) || !Set.of("image/png", "image/jpeg").contains(asset.getContentType())
+                || asset.getSize() > 15L * 1024 * 1024) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose a PNG or JPEG item in the Worksheet category of at most 15 MiB");
+        }
+        Path source = fileFor(asset);
+        String extension = asset.getContentType().equals("image/png") ? "png" : "jpg";
+        String storageName = UUID.randomUUID() + "." + extension;
+        Path destination = resolveStorageFile(storageName);
+        try {
+            Files.createDirectories(storageDirectory);
+            Files.copy(source, destination);
+        } catch (IOException exception) {
+            try { Files.deleteIfExists(destination); } catch (IOException cleanupException) { exception.addSuppressed(cleanupException); }
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not preserve the selected worksheet", exception);
+        }
+        return new VisualWorksheetFile(studentId, assessmentId, storageName, asset.getContentType(), asset.getSize(), assetId, asset.getTitle());
+    }
+
+    public Path fileForVisualWorksheet(VisualWorksheetFile worksheet) {
+        Path file = resolveStorageFile(worksheet.storageFileName());
+        if (!Files.isRegularFile(file)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Stored worksheet not found");
+        return file;
+    }
+
+    public void deleteVisualWorksheet(VisualWorksheetFile worksheet) {
+        try { Files.deleteIfExists(resolveStorageFile(worksheet.storageFileName())); }
+        catch (IOException exception) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not remove the stored worksheet", exception);
+        }
+    }
+
+    private static String imageExtension(MultipartFile file) {
+        if (file == null) return "";
+        String name = safeOriginalFileName(file.getOriginalFilename());
+        return fileExtension(name);
+    }
+
+    public record VisualArtworkFile(String studentId, String assessmentId, String storageFileName,
+                                    String contentType, long size) {}
+
+    public record VisualWorksheetFile(String studentId, String assessmentId, String storageFileName,
+                                      String contentType, long size, String sourceAssetId, String title) {}
+
     public ContentAsset findOwned(String id, String ownerId) {
         return repository.findByIdAndOwnerId(id, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Content item not found"));
