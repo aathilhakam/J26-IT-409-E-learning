@@ -81,12 +81,60 @@ export function decisionSupport(record) {
   };
 }
 
+// Input is one learner's history. Keep references to the original assessments for drill-down.
+export function visualProfile(history, activity, requestedVersion) {
+  const ids = activities[activity].factors;
+  const timestamp = (item) => Date.parse(item.createdAt) || 0;
+  const assessments = history.filter((item) => item.activityType === activity)
+    .sort((a, b) => timestamp(b) - timestamp(a));
+  const pending = assessments.filter((item) => item.reviewStatus !== "reviewed");
+  const groups = new Map();
+  const excluded = [];
+  for (const item of assessments) {
+    if (item.reviewStatus !== "reviewed") continue;
+    const version = item.ai?.rubric_version;
+    const scale = item.ai?.score_scale;
+    if (typeof version !== "string" || !version.trim() || !Number.isFinite(Date.parse(item.createdAt)) ||
+        (scale && (scale.minimum !== 1 || scale.maximum !== 4)) ||
+        !ids.every((id) => validLevel(item.review?.scores?.[id]))) {
+      excluded.push(item);
+      continue;
+    }
+    if (!groups.has(version)) groups.set(version, []);
+    groups.get(version).push(item);
+  }
+  const versions = [...groups.keys()];
+  const version = groups.has(requestedVersion) ? requestedVersion : versions[0] ?? "";
+  const reviewed = groups.get(version) ?? [];
+  const [current, previous] = reviewed;
+  const timeline = [...reviewed].reverse();
+  const recent = reviewed.slice(0, 3);
+  const sameTime = (index) => reviewed[index + 1] &&
+    timestamp(reviewed[index]) === timestamp(reviewed[index + 1]);
+  const latestTied = Boolean(sameTime(0));
+  const ambiguousOrder = latestTied || Boolean(sameTime(1));
+  const canAssessRecurrence = recent.length >= 2 && !latestTied && !sameTime(2);
+  const rows = current ? ids.map((id) => {
+    const score = current.review.scores[id];
+    const prior = ambiguousOrder ? null : previous?.review.scores[id] ?? null;
+    const lowCount = recent.filter((item) => item.review.scores[id] <= 2).length;
+    return { id, score, prior, change: prior === null ? null : score - prior, lowCount };
+  }) : [];
+  return {
+    assessments, pending, excluded, versions, version, reviewed, current, previous, rows,
+    timeline, latestTied, ambiguousOrder, recentCount: recent.length, canAssessRecurrence,
+    recurring: canAssessRecurrence ? rows.filter((row) => row.score <= 2 && row.lowCount >= 2) : [],
+    strengths: latestTied ? [] : rows.filter((row) => row.score >= 3),
+    development: latestTied ? [] : rows.filter((row) => row.score <= 2).sort((a, b) => a.score - b.score),
+  };
+}
+
 export function progressSeries(records, activity, version, factor) {
   return records.filter((r) => r.activityType === activity && r.ai?.rubric_version === version &&
       r.independent && activities[activity].factors.includes(factor))
     .map((r) => ({
       id: r.assessmentId, date: r.createdAt,
-      ai: r.ai.factor_scores.find((s) => s.factor_id === factor)?.continuous_score,
+      ai: r.ai.factor_scores?.find((s) => s.factor_id === factor)?.continuous_score,
       independent: r.independent.scores[factor], reviewed: r.review?.scores[factor],
     }))
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date));

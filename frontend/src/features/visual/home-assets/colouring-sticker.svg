@@ -1,0 +1,25 @@
+<svg fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+<g id="part1"><path d="M10 20C15.5228 20 20 15.5228 20 10C20 4.47715 15.5228 0 10 0C4.47715 0 0 4.47715 0 10C0 15.5228 4.47715 20 10 20Z" fill="#F6F4FD"/></g>
+<g id="part2"><path d="M42 84C65.196 84 84 65.196 84 42C84 18.804 65.196 0 42 0C18.804 0 0 18.804 0 42C0 65.196 18.804 84 42 84Z" fill="#F6F4FD"/></g>
+</defs>
+<use href="#part1" x="79" y="40"/>
+<use href="#part1" x="76.648" y="53.3388"/>
+<use href="#part1" x="69.8757" y="65.0687"/>
+<use href="#part1" x="59.5" y="73.775"/>
+<use href="#part1" x="46.7723" y="78.4075"/>
+<use href="#part1" x="33.2277" y="78.4075"/>
+<use href="#part1" x="20.5" y="73.775"/>
+<use href="#part1" x="10.1243" y="65.0687"/>
+<use href="#part1" x="3.352" y="53.3388"/>
+<use href="#part1" x="1" y="40"/>
+<use href="#part1" x="3.352" y="26.6612"/>
+<use href="#part1" x="10.1243" y="14.9313"/>
+<use href="#part1" x="20.5" y="6.225"/>
+<use href="#part1" x="33.2277" y="1.5925"/>
+<use href="#part1" x="46.7723" y="1.5925"/>
+<use href="#part1" x="59.5" y="6.225"/>
+<use href="#part1" x="69.8757" y="14.9313"/>
+<use href="#part1" x="76.648" y="26.6612"/>
+<use href="#part2" x="8" y="8"/>
+</svg>

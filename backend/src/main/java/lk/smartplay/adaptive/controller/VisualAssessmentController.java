@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import lk.smartplay.adaptive.model.VisualAssessment;
 import lk.smartplay.adaptive.service.TeacherAccountService;
 import lk.smartplay.adaptive.service.VisualAssessmentService;
+import lk.smartplay.adaptive.service.VisualPracticePlan;
 import lk.smartplay.adaptive.service.ContentAssetService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -50,6 +51,42 @@ public class VisualAssessmentController {
     @GetMapping
     public List<View> history(@PathVariable String studentId, Authentication auth) {
         return assessments.history(studentId, teacher(auth)).stream().map(View::of).toList();
+    }
+
+    @GetMapping("/practice")
+    public ResponseEntity<VisualPracticePlan> practice(@PathVariable String studentId, Authentication auth,
+            @RequestParam String activity, @RequestParam String version, @RequestParam List<String> evidence) {
+        var plan = assessments.practice(studentId, teacher(auth), activity, version, evidence, false);
+        return plan == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(plan);
+    }
+
+    @PostMapping("/practice")
+    public VisualPracticePlan generate(@PathVariable String studentId, Authentication auth,
+            @RequestParam String activity, @RequestParam String version, @RequestParam List<String> evidence) {
+        return assessments.practice(studentId, teacher(auth), activity, version, evidence, true);
+    }
+
+    @PostMapping("/practice/{factor}")
+    public VisualPracticePlan decide(@PathVariable String studentId, Authentication auth, @PathVariable String factor,
+            @RequestParam String activity, @RequestParam String version, @RequestParam List<String> evidence,
+            @RequestParam boolean approve) {
+        String teacher = teacher(auth);
+        var plan = assessments.practice(studentId, teacher, activity, version, evidence, false);
+        if (plan == null) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND);
+        return assessments.changePractice(studentId, teacher, plan.id(), factor,
+                new VisualPracticePlan.Change(approve ? "approved" : "rejected", 0, null, null, null, null));
+    }
+
+    @GetMapping("/practice/history")
+    public List<VisualPracticePlan> plans(@PathVariable String studentId, Authentication auth,
+            @RequestParam String activity, @RequestParam String version) {
+        return assessments.plans(studentId, teacher(auth), activity, version);
+    }
+
+    @PostMapping("/practice/{planId}/{factor}")
+    public VisualPracticePlan changePractice(@PathVariable String studentId, Authentication auth,
+            @PathVariable String planId, @PathVariable String factor, @RequestBody VisualPracticePlan.Change change) {
+        return assessments.changePractice(studentId, teacher(auth), planId, factor, change);
     }
 
     @GetMapping("/{id}")

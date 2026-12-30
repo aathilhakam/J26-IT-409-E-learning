@@ -1,0 +1,13 @@
+<svg fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 158 158">
+<defs>
+<g id="part1"><ellipse cx="34.7697" cy="42.8505" rx="25" ry="52" transform="rotate(-32 34.7697 42.8505)" fill="#DEC7FC"/></g>
+<g id="part2"><ellipse cx="34.7697" cy="46.0576" rx="25" ry="52" transform="rotate(-32 34.7697 46.0576)" fill="#DEC7FC"/></g>
+<g id="part3"><ellipse cx="34.7697" cy="46.0576" rx="25" ry="52" transform="rotate(-32 34.7697 46.0576)" fill="#DEC7FC"/></g>
+<g id="part4"><ellipse cx="34.7697" cy="42.8505" rx="25" ry="52" transform="rotate(-32 34.7697 42.8505)" fill="#DEC7FC"/></g>
+</defs>
+<use href="#part1" x="17.9873" y="0"/>
+<use href="#part2" x="46.9873" y="4.7929"/>
+<use href="#part1" x="75.9873" y="0"/>
+<use href="#part3" x="104.9873" y="4.7929"/>
+<use href="#part4" x="133.9873" y="0"/>
+</svg>

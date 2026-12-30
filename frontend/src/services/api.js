@@ -67,6 +67,11 @@ const visualPath = (student, assessment) =>
 
 export const api = {
   visualHistory: (student) => request(visualPath(student)),
+  practiceHistory: (student, query) => request(visualPath(student, "practice") + "/history?" + query),
+  generatePractice: (student, query) => request(visualPath(student, "practice") + "?" + query, { method: "POST" }),
+  updatePractice: (student, plan, factor, change) => request(
+    visualPath(student, "practice") + "/" + encodeURIComponent(plan) + "/" + encodeURIComponent(factor),
+    { method: "POST", body: JSON.stringify(change) }),
   visualAssessment: (student, id) => request(visualPath(student, id)),
   visualArtwork: (student, id) => requestBlob(`${visualPath(student, id)}/artwork`),
   visualSourceArtwork: (student, id) => requestBlob(`${visualPath(student, id)}/source-artwork`),

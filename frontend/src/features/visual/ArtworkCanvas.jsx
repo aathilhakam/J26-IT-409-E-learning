@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "../../components";
+import { WorkspaceAction, WorkspaceIcon } from "./ActivityWorkspace";
 
 const width = 800;
 const height = 560;
@@ -20,13 +21,14 @@ function toPng(canvas, name = "artwork.png") {
 }
 
 const palette = [
-  ["Red", "#e53935"], ["Orange", "#f57c00"], ["Yellow", "#fbc02d"], ["Green", "#43a047"],
-  ["Turquoise", "#00acc1"], ["Blue", "#1e88e5"], ["Purple", "#5e35b1"], ["Violet", "#8e24aa"],
-  ["Pink", "#ec407a"], ["Brown", "#6d4c41"], ["Black", "#263238"], ["White", "#ffffff"],
+  ["Black", "#211d30"], ["Red", "#f45262"], ["Orange", "#ff9935"], ["Yellow", "#ffd25d"],
+  ["Green", "#29ae78"], ["Blue", "#2e91ee"], ["Purple", "#704fe6"], ["Pink", "#f286c0"],
 ];
+const extraColours = [["Turquoise", "#00acc1"], ["Violet", "#8e24aa"], ["Brown", "#6d4c41"], ["White", "#ffffff"]];
+const brushSizes = [["Small", 4, 9], ["Medium", 10, 17], ["Large", 24, 29]];
 const maxHistory = 15;
 
-export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, onError }) {
+export function ArtworkCanvas({ activity, design, onPreview, onDirtyChange, disabled, onError, onBack }) {
   const base = useRef(null);
   const ink = useRef(null);
   const current = useRef(null);
@@ -35,10 +37,14 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
   const [hasStrokes, setHasStrokes] = useState(false);
   const [undoCount, setUndoCount] = useState(0);
   const [redoCount, setRedoCount] = useState(0);
-  const [colour, setColour] = useState("#1e88e5");
+  const [colour, setColour] = useState(palette[5][1]);
   const [size, setSize] = useState(10);
   const [eraser, setEraser] = useState(false);
   const [templateBusy, setTemplateBusy] = useState(false);
+  const [templateFailed, setTemplateFailed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const demoTemplate = !activity.worksheetFile && design.template;
 
   function snapshot() {
     return { pixels: ink.current.getContext("2d").getImageData(0, 0, width, height), hasStrokes };
@@ -65,32 +71,34 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
     const ctx = base.current.getContext("2d");
     ctx.fillStyle = "white";
     ctx.fillRect(0, 0, width, height);
-    if (activity.worksheetFile) {
+    if (activity.worksheetFile || design.template) {
       setTemplateBusy(true);
       try {
-        const bitmap = await createImageBitmap(activity.worksheetFile);
-        if (!isCurrent()) { bitmap.close(); return; }
-        const ratio = Math.min(width / bitmap.width, height / bitmap.height);
-        const w = bitmap.width * ratio, h = bitmap.height * ratio;
-        ctx.drawImage(bitmap, (width - w) / 2, (height - h) / 2, w, h);
-        bitmap.close();
-      } catch { if (isCurrent()) onError?.("The selected worksheet could not be opened."); }
-      finally { if (isCurrent()) setTemplateBusy(false); }
-      return;
-    }
-    ctx.strokeStyle = "#23354a";
-    ctx.lineWidth = 4;
-    if (activity.demo) {
-      ctx.beginPath();
-      if (activity.demo === "demo-circle") ctx.arc(400, 280, 100, 0, 2 * Math.PI);
-      else {
-        for (let i = 0; i < 6; i++) {
-          const angle = i * Math.PI / 3;
-          ctx.moveTo(400 + 104 * Math.cos(angle) + 65, 265 + 104 * Math.sin(angle));
-          ctx.arc(400 + 104 * Math.cos(angle), 265 + 104 * Math.sin(angle), 65, 0, 2 * Math.PI);
+        if (activity.worksheetFile) {
+          const bitmap = await createImageBitmap(activity.worksheetFile);
+          try {
+            if (!isCurrent()) return;
+            const ratio = Math.min(width / bitmap.width, height / bitmap.height);
+            const w = bitmap.width * ratio, h = bitmap.height * ratio;
+            ctx.drawImage(bitmap, (width - w) / 2, (height - h) / 2, w, h);
+          } finally { bitmap.close(); }
+        } else {
+          const image = new Image();
+          image.src = design.template;
+          await image.decode();
+          if (!isCurrent()) return;
+          // Scale the exported worksheet from the reference canvas to the PNG dimensions.
+          const w = image.naturalWidth * height / 624;
+          const h = image.naturalHeight * height / 624;
+          ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+        }
+      } catch {
+        if (isCurrent()) {
+          setTemplateFailed(true);
+          onError?.("The selected worksheet could not be opened.");
         }
       }
-      ctx.stroke();
+      finally { if (isCurrent()) setTemplateBusy(false); }
     }
   }
 
@@ -98,7 +106,7 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
     let active = true;
     void drawBase(() => active);
     return () => { active = false; };
-  }, [activity.demo, activity.worksheetFile]);
+  }, [design.template, activity.worksheetFile]);
 
   function point(event) {
     const rect = ink.current.getBoundingClientRect();
@@ -121,7 +129,7 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
   }
 
   function start(event) {
-    if (disabled || templateBusy || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) || current.current) return;
+    if (disabled || templateBusy || templateFailed || exporting || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) || current.current) return;
     const canvas = ink.current;
     undoStack.current.push(snapshot());
     if (undoStack.current.length > maxHistory) undoStack.current.shift();
@@ -164,6 +172,8 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
   }
 
   async function preview() {
+    setOptionsOpen(false);
+    setExporting(true);
     try {
       const canvas = document.createElement("canvas");
       canvas.width = width;
@@ -173,39 +183,70 @@ export function ArtworkCanvas({ activity, onPreview, onDirtyChange, disabled, on
       ctx.drawImage(ink.current, 0, 0);
       onPreview(await toPng(canvas), activity.worksheetId || activity.demo || "", activity.worksheetFile ? activity.worksheetId : "");
     } catch (error) { onError(error.message); }
+    finally { setExporting(false); }
   }
 
-  return <div className="visual-stack">
-    <div className="visual-canvas-toolbar" aria-label="Drawing tools">
-      <div className="visual-palette" role="group" aria-label="Colour palette">
-        {palette.map(([name, value]) => <button key={value} type="button" className={`visual-colour-swatch${colour === value && !eraser ? " is-selected" : ""}`}
-          style={{ "--swatch": value }} aria-label={`Use ${name}`} aria-pressed={colour === value && !eraser}
-          onClick={() => { setColour(value); setEraser(false); }} />)}
-        <label className="visual-custom-colour">Custom colour
-          <input type="color" aria-label="Choose a custom colour" value={colour} onChange={(e) => { setColour(e.target.value); setEraser(false); }} />
-        </label>
+  function swatch([name, value]) {
+    const selected = colour === value && !eraser;
+    return <button key={value} type="button" className="c3-colour-swatch" style={{ "--swatch": value }}
+      aria-label={`Use ${name}`} aria-pressed={selected} onClick={() => { setColour(value); setEraser(false); }}>
+      {selected && <WorkspaceIcon name="colour-check" />}
+    </button>;
+  }
+
+  const tools = [
+    { label: "Brush", icon: "brush", pressed: !eraser, action: () => setEraser(false) },
+    { label: "Eraser", icon: "eraser", pressed: eraser, action: () => setEraser(true) },
+    { label: "Undo", icon: "undo", disabled: !undoCount, action: undo },
+    { label: "Redo", icon: "redo", disabled: !redoCount, action: redo },
+  ];
+
+  return <section className="c3-drawing" aria-labelledby="c3-drawing-title">
+    <header className="c3-drawing-header">
+      <WorkspaceIcon name="bloom" />
+      <h1 id="c3-drawing-title" data-c3-stage-title tabIndex={-1}>{activity.worksheetFile ? design.customPrompt : design.prompt}</h1>
+      <div className="c3-drawing-actions">
+        <details className="c3-drawing-options" open={optionsOpen} onToggle={(event) => setOptionsOpen(event.currentTarget.open)}>
+          <summary>More tools</summary>
+          <div className="c3-drawing-options-panel">
+            <Button variant="secondary" onClick={() => { setOptionsOpen(false); onBack(); }}>Back to setup</Button>
+            <Button variant="quiet" disabled={!hasStrokes || templateBusy || exporting} onClick={() => {
+              if (window.confirm("Start this picture over?")) clearInk();
+            }}>Reset drawing</Button>
+            <div className="c3-extra-colours" role="group" aria-label="More colours">{extraColours.map(swatch)}</div>
+            <label>Custom colour <input type="color" value={colour} onChange={(e) => { setColour(e.target.value); setEraser(false); }} /></label>
+            <label>Fine brush size <input type="range" min="2" max="36" step="1" value={size} onChange={(e) => setSize(Number(e.target.value))} /></label>
+          </div>
+        </details>
+        <WorkspaceAction className="c3-done" icon="done" disabled={!hasStrokes || disabled || templateBusy || templateFailed || exporting}
+          onClick={preview}>{exporting ? "Getting picture…" : "I’m done"}</WorkspaceAction>
       </div>
-      <div className="visual-canvas-controls">
-        <label className="visual-brush-control">Brush size <output htmlFor="visual-brush-size">{size}px</output>
-          <input id="visual-brush-size" type="range" min="2" max="36" step="1" value={size} onChange={(e) => setSize(Number(e.target.value))} />
-        </label>
-        <Button variant="secondary" aria-pressed={eraser} disabled={templateBusy} onClick={() => setEraser(!eraser)}>{eraser ? "Eraser on" : "Eraser"}</Button>
-        <Button variant="secondary" disabled={!undoCount || templateBusy} onClick={undo}>Undo</Button>
-        <Button variant="secondary" disabled={!redoCount || templateBusy} onClick={redo}>Redo</Button>
-        <Button variant="quiet" disabled={!hasStrokes || templateBusy} onClick={clearInk}>Reset drawing</Button>
+    </header>
+    <div className="c3-drawing-stage">
+      <div className="visual-canvas c3-drawing-surface">
+        <canvas ref={base} width={width} height={height} aria-hidden="true" />
+        {demoTemplate && !templateFailed && <img src={demoTemplate} alt="" draggable="false" />}
+        <canvas ref={ink} width={width} height={height} aria-label="Drawing area. Upload a completed image if you cannot use the drawing tools."
+          onPointerDown={start} onPointerMove={move} onPointerUp={(event) => {
+            if (current.current?.id === event.pointerId) current.current = null;
+          }} onPointerCancel={() => { current.current = null; }} onLostPointerCapture={() => { current.current = null; }} />
       </div>
     </div>
-    {activity.demo && !activity.worksheetFile && <p className="visual-notice">Demonstration worksheet — not researcher-approved. Select an approved worksheet from the teacher content library before research collection.</p>}
-    {activity.worksheetFile && <p className="visual-notice">Teacher-uploaded worksheet: {activity.worksheetTitle}. Research approval status is not recorded.</p>}
-    <div className="visual-canvas">
-      <canvas ref={base} width={width} height={height} aria-hidden="true" />
-      <canvas ref={ink} width={width} height={height} aria-label="Drawing area. Upload a completed image if you cannot use the drawing tools."
-        onPointerDown={start} onPointerMove={move} onPointerUp={(event) => {
-          if (current.current?.id === event.pointerId) current.current = null;
-        }} onPointerCancel={() => { current.current = null; }} onLostPointerCapture={() => { current.current = null; }} />
+    <div className="c3-drawing-toolbar" aria-label="Drawing tools">
+      <div className="c3-drawing-palette" role="group" aria-label="Colour palette">{palette.map(swatch)}</div>
+      <div className="c3-drawing-tools" role="group" aria-label="Brush, eraser and drawing history">
+        {tools.map((tool) => <Button key={tool.label} variant="quiet" disabled={tool.disabled || templateBusy || exporting}
+          aria-pressed={tool.pressed} onClick={tool.action}><WorkspaceIcon name={tool.icon} />{tool.label}</Button>)}
+      </div>
+      <div className="c3-drawing-size" role="group" aria-label="Brush size">
+        <div>{brushSizes.map(([label, value, diameter]) => <button key={value} type="button"
+          aria-label={`${label} brush`} aria-pressed={size === value} onClick={() => setSize(value)}>
+          <span style={{ "--dot": `${diameter}px` }} />
+        </button>)}</div>
+        <span>Size</span>
+      </div>
     </div>
-    <Button disabled={!hasStrokes || disabled || templateBusy} onClick={preview}>Preview drawing</Button>
-  </div>;
+  </section>;
 }
 
 export function ImageCorrection({ file, onApply, onCancel, onError }) {

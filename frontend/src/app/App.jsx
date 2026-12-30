@@ -375,7 +375,7 @@ function App() {
       <WorkspaceLayout activePage="Creativity Lab" onNavigate={handleDashboardNavigate}
         teacherInitial={initials(sessionUser.name) || "T"} onLogout={handleLogout}>
         <VisualAssessmentPage students={students} student={activeStudent} onStudentChange={setActiveId}
-          loading={busy} error={error} onRetry={loadStudents} />
+          loading={busy} error={error} onRetry={loadStudents} onDashboard={() => navigate("/dashboard")} />
       </WorkspaceLayout>
     );
   }

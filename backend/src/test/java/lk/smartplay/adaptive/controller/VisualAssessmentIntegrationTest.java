@@ -90,7 +90,11 @@ class VisualAssessmentIntegrationTest {
             var submission = multipart(base).file(fixture()).param("activity_type", activity)
                     .param("activity_id", "fixture-template").param("session_id", "fixture-session");
             if (activity.equals("creative_coloring")) {
-                submission.file(new MockMultipartFile("original_file", "original.png", "image/png", fixture().getBytes()));
+                submission = multipart(base).file(fixture())
+                        .file(new MockMultipartFile("original_file", "original.png", "image/png", fixture().getBytes()))
+                        .param("activity_type", activity)
+                        .param("activity_id", "fixture-template")
+                        .param("session_id", "fixture-session");
             }
             var created = mvc.perform(submission
                     .session(session).with(csrf())).andExpect(status().isCreated())

@@ -213,6 +213,94 @@ public class VisualAssessmentService {
                 .with(Sort.by(Sort.Direction.DESC, "createdAt")), VisualAssessment.class);
     }
 
+    public List<VisualPracticePlan> plans(String studentId, String teacher, String activity, String version) {
+        students.findById(studentId, teacher);
+        return mongo.find(Query.query(Criteria.where("studentId").is(studentId).and("activity").is(activity)
+                .and("rubricVersion").is(version)).with(Sort.by(Sort.Direction.DESC, "createdAt")), VisualPracticePlan.class);
+    }
+
+    public VisualPracticePlan practice(String studentId, String teacher, String activity, String version,
+                                       List<String> evidence, boolean generate) {
+        var prior = plans(studentId, teacher, activity, version);
+        var stored = prior.stream().filter(p -> p.assessmentIds().equals(evidence)).findFirst().orElse(null);
+        if (stored != null || !generate) return stored;
+        var plan = VisualPracticePlan.derive(studentId, history(studentId, teacher), activity, version, FACTORS.get(activity), prior);
+        if (!plan.assessmentIds().equals(evidence)) throw error(HttpStatus.CONFLICT, "Refresh the profile");
+        if (plan.suggestions().isEmpty()) throw error(HttpStatus.CONFLICT, "No uncovered priorities");
+        try {
+            return mongo.insert(plan);
+        } catch (DuplicateKeyException concurrentInsert) {
+            return mongo.findOne(Query.query(Criteria.where("_id").is(plan.id()).and("studentId").is(studentId)), VisualPracticePlan.class);
+        }
+    }
+
+    public VisualPracticePlan changePractice(String studentId, String teacher, String planId, String factor,
+                                             VisualPracticePlan.Change change) {
+        students.findById(studentId, teacher);
+        var scope = Criteria.where("_id").is(planId).and("studentId").is(studentId);
+        var plan = mongo.findOne(Query.query(scope), VisualPracticePlan.class);
+        if (plan == null) throw error(HttpStatus.NOT_FOUND, "Practice plan not found");
+        int index = plan.suggestions().stream().map(VisualPracticePlan.Suggestion::factor).toList().indexOf(factor);
+        if (index < 0) throw error(HttpStatus.BAD_REQUEST, "Unknown practice factor");
+        var item = plan.suggestions().get(index);
+        String action = change.action();
+        if (action == null || tooLong(change.comments(), 2000)) throw error(HttpStatus.BAD_REQUEST, "Invalid practice feedback");
+        var rating = change.rating();
+        if (rating != null && !rating.isNull() && (!rating.isIntegralNumber() || !rating.canConvertToInt()
+                || rating.intValue() < 1 || rating.intValue() > 5)) throw error(HttpStatus.BAD_REQUEST, "Invalid rating");
+        boolean allowed = switch (action) {
+            case "approved", "rejected" -> item.status().equals("pending");
+            case "modified" -> List.of("pending", "approved", "modified").contains(item.status());
+            case "in_progress" -> List.of("approved", "modified").contains(item.status());
+            case "completed" -> item.status().equals("in_progress");
+            case "link" -> item.status().equals("completed") && item.outcome() == null;
+            case "feedback" -> (change.comments() != null && !change.comments().isBlank()) || (rating != null && !rating.isNull());
+            default -> false;
+        };
+        if (!allowed || change.eventCount() != item.events().size()) throw error(HttpStatus.CONFLICT, "Refresh practice history");
+        var edit = change.revision();
+        if (action.equals("modified")) {
+            if (edit == null || blankOrLong(edit.title(), 120) || blankOrLong(edit.instructions(), 2000)
+                    || blankOrLong(edit.materials(), 500) || edit.minutes() < 1 || edit.minutes() > 120
+                    || !("Guided".equals(edit.difficulty()) || "Independent".equals(edit.difficulty()))) {
+                throw error(HttpStatus.BAD_REQUEST, "Invalid practice revision");
+            }
+        } else if (edit != null) throw error(HttpStatus.BAD_REQUEST, "Unexpected revision");
+
+        VisualPracticePlan.Outcome outcome = null;
+        if (action.equals("link")) {
+            var before = get(studentId, plan.assessmentIds().get(0), teacher);
+            var after = get(studentId, change.assessmentId(), teacher);
+            var factors = FACTORS.get(plan.activity());
+            if (!VisualPracticePlan.comparable(before, plan.activity(), plan.rubricVersion(), factors)
+                    || !VisualPracticePlan.comparable(after, plan.activity(), plan.rubricVersion(), factors)
+                    || item.completedAt() == null || !after.createdAt().isAfter(item.completedAt())
+                    || !after.createdAt().isAfter(before.createdAt())) {
+                throw error(HttpStatus.BAD_REQUEST, "Choose a comparable assessment after completion");
+            }
+            outcome = new VisualPracticePlan.Outcome(before.assessmentId(), after.assessmentId(),
+                    before.review().scores().get(factor), after.review().scores().get(factor));
+        }
+        Instant now = Instant.now();
+        var event = new VisualPracticePlan.Event(action, now, teacher, edit, change.comments(),
+                rating == null || rating.isNull() ? null : rating.intValue(), outcome);
+        String path = "suggestions." + index + ".";
+        var update = new Update().push(path + "events", event);
+        if (!action.equals("feedback") && !action.equals("link")) update.set(path + "status", action);
+        if (item.status().equals("pending") && !action.equals("feedback")) {
+            update.set(path + "decidedAt", now).set(path + "decidedBy", teacher);
+        }
+        var updated = mongo.findAndModify(Query.query(scope.and(path + "status").is(item.status())
+                        .and(path + "events." + item.events().size()).exists(false)), update,
+                FindAndModifyOptions.options().returnNew(true), VisualPracticePlan.class);
+        if (updated == null) throw error(HttpStatus.CONFLICT, "Refresh practice history");
+        return updated;
+    }
+
+    private static boolean blankOrLong(String value, int max) {
+        return value == null || value.isBlank() || value.length() > max;
+    }
+
     public VisualAssessment recordTeacher(String studentId, String id, String teacher,
                                            Map<String, JsonNode> input, String comments, boolean review) {
         var existing = get(studentId, id, teacher);
