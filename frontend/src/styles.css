@@ -2734,3 +2734,61 @@ select:focus-visible { outline-color: #525252; }
   .auth-submit { min-height: 41px; font-size: 11px; }
   .auth-security-note { margin-top: 12px; font-size: 9px; }
 }
+
+/* Teacher examination workflow */
+.exams-page { display: grid; gap: 22px; }
+.exams-heading { display: flex; justify-content: space-between; align-items: end; }
+.exams-heading h1 { margin: 7px 0; font-size: clamp(28px, 3vw, 38px); }
+.exams-heading p { margin: 0; color: var(--ink-muted, #68716f); max-width: 720px; line-height: 1.6; }
+.exams-kicker { color: #668271; font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+.exams-grid { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(360px, 1.1fr); gap: 18px; align-items: start; }
+.exam-create-card, .exam-work-card { padding: 22px; }
+.exam-section-heading { margin-bottom: 19px; }
+.exam-section-heading h2 { margin: 5px 0 0; font-size: 20px; }
+.exam-form, .exam-upload-form { display: grid; gap: 15px; }
+.exam-form > label, .exam-select-label, .exam-upload-form > label, .exam-mark-form > label, .exam-question-row label { display: grid; gap: 6px; color: #4f5b55; font-size: 12px; font-weight: 650; }
+.exam-form input, .exam-form select, .exam-select-label select, .exam-upload-form input, .exam-mark-form input, .exam-mark-form select { min-height: 40px; width: 100%; border: 1px solid #dce3dd; border-radius: 8px; background: #fff; padding: 8px 10px; color: #23342c; font: inherit; }
+.exam-question-heading { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 13px; }
+.exam-question-heading span, .exam-upload-form p, .exam-muted { color: #748078; font-size: 12px; line-height: 1.5; }
+.exam-question-list { display: grid; gap: 8px; }
+.exam-question-row { display: grid; grid-template-columns: 34px 1fr 90px 28px; gap: 9px; align-items: end; padding: 9px; border: 1px solid #e7ece8; border-radius: 9px; }
+.exam-question-row > strong { padding-bottom: 12px; font-size: 12px; }
+.exam-question-row label { font-size: 10px; }
+.exam-question-row input, .exam-question-row select { min-height: 35px; padding: 5px 7px; }
+.exam-remove-question { border: 0; background: transparent; color: #8a5046; font-size: 21px; cursor: pointer; padding-bottom: 7px; }
+.exam-form-actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.exam-upload-form { padding: 14px; margin: 14px 0 20px; background: #f7f9f6; border: 1px solid #e7ece8; border-radius: 10px; }
+.exam-upload-form p { margin: -7px 0 0; }
+.exam-submission-heading { display: flex; align-items: center; gap: 9px; padding-top: 15px; border-top: 1px solid #e8ece9; }
+.exam-submission-heading h3 { margin: 0; font-size: 15px; }
+.exam-submission-heading > span { display: grid; place-items: center; min-width: 23px; height: 23px; border-radius: 20px; background: #eff3ee; font-size: 11px; }
+.exam-submission-list { display: grid; gap: 11px; margin-top: 12px; }
+.exam-submission { display: grid; gap: 12px; padding: 13px; border: 1px solid #e5ebe6; border-radius: 10px; }
+.exam-submission-top { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.exam-submission-top > div { display: grid; gap: 4px; min-width: 0; }
+.exam-submission-top strong { overflow-wrap: anywhere; font-size: 12px; }
+.exam-submission-top > div span { color: #78837c; font-size: 10px; }
+.exam-submission-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.exam-status { white-space: nowrap; border-radius: 20px; padding: 5px 8px; font-size: 10px; font-weight: 700; }
+.exam-status.pending { color: #785c22; background: #f8f0dc; }
+.exam-status.confirmed { color: #2f6a4c; background: #e6f3e9; }
+.exam-mark-form { display: grid; gap: 12px; padding-top: 12px; border-top: 1px solid #edf0ed; }
+.exam-answer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 8px; }
+.exam-answer-grid label { display: grid; gap: 5px; color: #647067; font-size: 10px; font-weight: 700; }
+.exam-answer-grid select { min-height: 34px; border: 1px solid #dce3dd; border-radius: 7px; padding: 5px; background: white; }
+.exam-result { padding: 10px; border-radius: 8px; background: #f2f7f1; color: #355b43; font-size: 12px; line-height: 1.5; }
+.exam-key-summary { margin: 12px 0; padding: 10px; border-radius: 8px; background: #f3f7f2; color: #355b43; font-size: 12px; line-height: 1.6; }
+.exam-key-summary span { color: #68766c; }
+.exam-scan-error { padding: 10px; border-radius: 8px; background: #fbf2ea; color: #815b37; font-size: 12px; line-height: 1.5; }
+.exams-notice { padding: 11px 14px; border: 1px solid #cde4d2; border-radius: 9px; background: #f0f8f1; color: #315f3c; font-size: 13px; }
+.exam-preview-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: #101813b8; }
+.exam-preview-dialog { display: grid; gap: 12px; max-width: min(900px, 95vw); max-height: 90vh; padding: 14px; border-radius: 12px; background: white; }
+.exam-preview-dialog > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.exam-preview-dialog img { max-width: 100%; max-height: calc(90vh - 70px); object-fit: contain; }
+.exam-preview-dialog iframe { width: 100%; height: calc(90vh - 62px); min-height: 420px; border: 1px solid #dce4de; border-radius: 8px; background: #fff; }
+.exam-preview-backdrop-drawer { display: flex; justify-content: flex-end; align-items: stretch; padding: 0; }
+.exam-preview-drawer { width: min(50vw, 980px); max-width: 50vw; height: 100vh; max-height: 100vh; padding: 18px; border-radius: 14px 0 0 14px; box-shadow: -16px 0 48px #10181330; }
+.exam-preview-drawer iframe { height: calc(100vh - 78px); min-height: 0; }
+@media (max-width: 900px) { .exams-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .exam-preview-drawer { width: min(100vw, 680px); max-width: 100vw; } }
+@media (max-width: 540px) { .exam-create-card, .exam-work-card { padding: 15px; } .exam-question-row { grid-template-columns: 28px 1fr 74px 24px; gap: 5px; padding: 7px; } .exam-submission-top { flex-direction: column; } }

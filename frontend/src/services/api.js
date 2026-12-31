@@ -181,6 +181,65 @@ export const api = {
     }),
 
   // ==========================================
+  // EXAMINATIONS
+  // ==========================================
+
+  examinations: () => request("/examinations"),
+
+  createExamination: (examination) =>
+    request("/examinations", {
+      method: "POST",
+      body: JSON.stringify(examination),
+    }),
+
+  createExamFromKey: (formData) =>
+    request("/examinations/scan-answer-key", {
+      method: "POST",
+      body: formData,
+    }),
+
+  createExamFromAnswerSheet: (formData) =>
+    request("/examinations/answer-sheet", {
+      method: "POST",
+      body: formData,
+    }),
+
+  deleteContent: (id) =>
+    request(`/content/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  downloadContent: (id) =>
+    requestBlob(`/content/${encodeURIComponent(id)}/download`),
+
+  examSubmissions: (examinationId) =>
+    request(`/examinations/${encodeURIComponent(examinationId)}/submissions`),
+
+  uploadExamSubmissions: (examinationId, formData) =>
+    request(`/examinations/${encodeURIComponent(examinationId)}/submissions`, {
+      method: "POST",
+      body: formData,
+    }),
+
+  autoMarkSubmissions: (examinationId, formData) =>
+    request(`/examinations/${encodeURIComponent(examinationId)}/submissions/auto`, {
+      method: "POST",
+      body: formData,
+    }),
+
+  examOriginal: (examinationId, submissionId) =>
+    requestBlob(`/examinations/${encodeURIComponent(examinationId)}/submissions/${encodeURIComponent(submissionId)}/original`, "application/pdf, image/*"),
+
+  deleteExamSubmission: (examinationId, submissionId) =>
+    request(`/examinations/${encodeURIComponent(examinationId)}/submissions/${encodeURIComponent(submissionId)}`, {
+      method: "DELETE",
+    }),
+
+  confirmExamSubmission: (examinationId, submissionId, confirmation) =>
+    request(`/examinations/${encodeURIComponent(examinationId)}/submissions/${encodeURIComponent(submissionId)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify(confirmation),
+    }),
+
+  // ==========================================
   // CONTENT MANAGEMENT
   // ==========================================
 

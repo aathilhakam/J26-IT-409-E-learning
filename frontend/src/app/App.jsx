@@ -3,6 +3,8 @@ import { api } from "../services/api";
 import { Avatar, Badge, Button, Card, EmptyState, Field, SectionHeading, WorkspaceLayout } from "../components";
 import { AuthPage } from "../features/auth/AuthPage";
 import { WeeklyReviewPage } from "../features/weekly-review/WeeklyReviewPage";
+import { ExaminationsPage } from "../features/examinations/ExaminationsPage";
+import { ScannedPapersPage } from "../features/examinations/ScannedPapersPage";
 
 const initialProfile = null;
 
@@ -24,7 +26,7 @@ function App() {
   const [pathname, setPathname] = useState(() => {
     const currentPath = window.location.pathname;
     return currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile"
-      || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review"
+      || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review" || currentPath === "/dashboard/examinations" || /^\/dashboard\/scanned-papers\/[^/]+$/.test(currentPath)
       ? currentPath
       : "/login";
   });
@@ -46,7 +48,7 @@ function App() {
   const [showStudentForm, setShowStudentForm] = useState(false);
   const [showRecordForm, setShowRecordForm] = useState(false);
   const [editingId, setEditingId] = useState("");
-  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content" || pathname === "/dashboard/weekly-review";
+  const isProtectedPath = pathname === "/dashboard" || pathname === "/dashboard/profile" || pathname === "/dashboard/content" || pathname === "/dashboard/weekly-review" || pathname === "/dashboard/examinations" || pathname.startsWith("/dashboard/scanned-papers/");
   const isDashboardPath = pathname === "/dashboard" || pathname === "/dashboard/profile";
 
   useEffect(() => {
@@ -55,7 +57,7 @@ function App() {
     }
     const handlePopState = () => {
       const currentPath = window.location.pathname;
-      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review"
+      setPathname(currentPath === "/login" || currentPath === "/register" || currentPath === "/dashboard" || currentPath === "/dashboard/profile" || currentPath === "/dashboard/content" || currentPath === "/dashboard/weekly-review" || currentPath === "/dashboard/examinations" || /^\/dashboard\/scanned-papers\/[^/]+$/.test(currentPath)
         ? currentPath
         : "/login");
     };
@@ -71,6 +73,10 @@ function App() {
   }, []);
 
   const handleDashboardNavigate = useCallback((page) => {
+    if (page === "Examinations") {
+      navigate("/dashboard/examinations");
+      return;
+    }
     if (page === "Weekly Review") {
       navigate("/dashboard/weekly-review");
       return;
@@ -413,6 +419,30 @@ function App() {
       >
         <WeeklyReviewPage />
         <footer className="page-footer">SMARTPLAY <span>·</span> A weekly view of real classroom learning activity.</footer>
+      </WorkspaceLayout>
+    );
+  }
+
+  if (pathname === "/dashboard/examinations") {
+    return (
+      <WorkspaceLayout
+        activePage="Examinations"
+        onNavigate={handleDashboardNavigate}
+        teacherInitial={initials(sessionUser.name) || "T"}
+        onLogout={handleLogout}
+      >
+        <ExaminationsPage onViewScannedPapers={(id) => navigate(`/dashboard/scanned-papers/${encodeURIComponent(id)}`)} />
+        <footer className="page-footer">SMARTPLAY <span>·</span> Teacher reviewed examination records.</footer>
+      </WorkspaceLayout>
+    );
+  }
+
+  if (pathname.startsWith("/dashboard/scanned-papers/")) {
+    const examinationId = decodeURIComponent(pathname.slice("/dashboard/scanned-papers/".length));
+    return (
+      <WorkspaceLayout activePage="Examinations" onNavigate={handleDashboardNavigate} teacherInitial={initials(sessionUser.name) || "T"} onLogout={handleLogout}>
+        <ScannedPapersPage examinationId={examinationId} onBack={() => navigate("/dashboard/examinations")} />
+        <footer className="page-footer">SMARTPLAY <span>·</span> Teacher reviewed examination records.</footer>
       </WorkspaceLayout>
     );
   }
@@ -1228,7 +1258,7 @@ function StudentProfilePage({
       <section className="student-profile-summary" aria-label={`${activeStudent.name} summary`} aria-busy={dataBusy}>
         <div className="student-profile-identity">
           <Avatar label={initials(activeStudent.name)} className="student-profile-avatar" />
-          <div><strong>{activeStudent.name}</strong><span>{activeStudent.grade} learner</span>{activeStudent.createdAt && <small>Added {displayDate(activeStudent.createdAt)}</small>}</div>
+          <div><strong>{activeStudent.name}</strong><small>Index No: {activeStudent.indexNumber ?? "Not available"}</small><span>{activeStudent.grade} learner</span>{activeStudent.createdAt && <small>Added {displayDate(activeStudent.createdAt)}</small>}</div>
         </div>
         <div className="student-profile-summary-stat"><strong>{dataBusy ? "—" : `${average.toFixed(0)}%`}</strong><span>Overall progress</span></div>
         <div className="student-profile-summary-stat"><strong>{dataBusy ? "—" : areas.length}</strong><span>Learning areas</span></div>

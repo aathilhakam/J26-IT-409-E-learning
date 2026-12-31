@@ -47,6 +47,23 @@ npm run dev
 
 Open the Vite URL shown in the terminal (normally `http://localhost:5173`). Vite proxies `/api` requests to Spring Boot at `http://localhost:8080`.
 
+### Optional OMR service for examination marking
+
+The examination page uses the OMR service to read a teacher-marked answer key and batch-scan student papers. It supports the supplied two-page Grade 1 A4 PDFs with 25 questions and options `(1)`–`(4)`, plus the earlier SmartPlay V1 image layout. It needs Tesseract OCR to read the student index on page one.
+
+Install Tesseract on macOS and start the scanner in another terminal:
+
+```sh
+brew install tesseract
+cd ml-service
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn omr_service:app --host 127.0.0.1 --port 8090
+```
+
+Keep the scanner running alongside MongoDB and the backend. The backend calls `http://localhost:8090` by default; override it with `SMARTPLAY_OMR_URL` if needed. Each student paper's printed index must match a learner index in the signed-in teacher's roster (for example, `SP-027`).
+
 To point the frontend at a deployed API, set `VITE_API_URL` to the API base path (for example, `https://example.test/api`) before building. Configure the backend's allowed browser origin in `backend/src/main/java/lk/smartplay/adaptive/config/WebConfig.java` for non-local deployments.
 
 ## Verify
